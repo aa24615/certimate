@@ -1,8 +1,9 @@
-﻿import nlsAccess from "./nls.access.json";
+import nlsAccess from "./nls.access.json";
 import nlsCertificate from "./nls.certificate.json";
 import nlsCommon from "./nls.common.json";
 import nlsDashboard from "./nls.dashboard.json";
 import nlsLogin from "./nls.login.json";
+import nlsRegister from "./nls.register.json";
 import nlsProvider from "./nls.provider.json";
 import nlsSettings from "./nls.settings.json";
 import nlsWorkflow from "./nls.workflow.json";
@@ -13,6 +14,7 @@ import nlsWorkflowVars from "./nls.workflow.vars.json";
 export default Object.freeze({
   ...nlsCommon,
   ...nlsLogin,
+  ...nlsRegister,
   ...nlsDashboard,
   ...nlsSettings,
   ...nlsProvider,

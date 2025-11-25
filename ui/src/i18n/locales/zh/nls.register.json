@@ -1,0 +1,17 @@
+{
+  "register.page.title": "创建新账号",
+  "register.email.label": "邮箱",
+  "register.email.placeholder": "请输入邮箱",
+  "register.email.errmsg.invalid": "请输入有效的邮箱地址",
+  "register.password.label": "密码",
+  "register.password.placeholder": "请设置登录密码",
+  "register.password.errmsg.invalid": "密码至少 10 个字符",
+  "register.passwordConfirm.label": "确认密码",
+  "register.passwordConfirm.placeholder": "请再次输入密码",
+  "register.passwordConfirm.errmsg.mismatch": "两次输入的密码不一致",
+  "register.submit": "注册",
+  "register.success.title": "注册成功",
+  "register.success.desc": "欢迎加入！已自动登录。",
+  "register.login.prompt": "已经有账号了？",
+  "register.login.link": "返回登录"
+}
