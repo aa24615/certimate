@@ -20,7 +20,6 @@ import (
 	"github.com/certimate-go/certimate/internal/scheduler"
 	"github.com/certimate-go/certimate/internal/settings"
 	"github.com/certimate-go/certimate/internal/workflow"
-	"github.com/certimate-go/certimate/ui"
 
 	_ "github.com/certimate-go/certimate/migrations"
 )
@@ -66,7 +65,7 @@ func main() {
 		pb.OnServe().Bind(&hook.Handler[*core.ServeEvent]{
 			Func: func(e *core.ServeEvent) error {
 				e.Router.
-					GET("/{path...}", apis.Static(ui.DistDirFS, false)).
+					GET("/{path...}", apis.Static(webDistFS, false)).
 					Bind(apis.Gzip())
 				return e.Next()
 			},
