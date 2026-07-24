@@ -3,10 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
-
-	"github.com/samber/lo"
 
 	"github.com/certimate-go/certimate/internal/domain/expr"
 	xmaps "github.com/certimate-go/certimate/pkg/utils/maps"
@@ -16,18 +13,18 @@ const CollectionNameWorkflow = "workflow"
 
 type Workflow struct {
 	Meta
-	Name          string                `json:"name" db:"name"`
-	Description   string                `json:"description" db:"description"`
-	Trigger       WorkflowTriggerType   `json:"trigger" db:"trigger"`
-	TriggerCron   string                `json:"triggerCron" db:"triggerCron"`
-	Enabled       bool                  `json:"enabled" db:"enabled"`
-	GraphDraft    *WorkflowGraph        `json:"graphDraft" db:"graphDraft"`
-	GraphContent  *WorkflowGraph        `json:"graphContent" db:"graphContent"`
-	HasDraft      bool                  `json:"hasDraft" db:"hasDraft"`
-	HasContent    bool                  `json:"hasContent" db:"hasContent"`
-	LastRunId     string                `json:"lastRunId" db:"lastRunRef"`
-	LastRunStatus WorkflowRunStatusType `json:"lastRunStatus" db:"lastRunStatus"`
-	LastRunTime   time.Time             `json:"lastRunTime" db:"lastRunTime"`
+	Name          string                `db:"name"          json:"name"`
+	Description   string                `db:"description"   json:"description"`
+	Trigger       WorkflowTriggerType   `db:"trigger"       json:"trigger"`
+	TriggerCron   string                `db:"triggerCron"   json:"triggerCron"`
+	Enabled       bool                  `db:"enabled"       json:"enabled"`
+	GraphDraft    *WorkflowGraph        `db:"graphDraft"    json:"graphDraft"`
+	GraphContent  *WorkflowGraph        `db:"graphContent"  json:"graphContent"`
+	HasDraft      bool                  `db:"hasDraft"      json:"hasDraft"`
+	HasContent    bool                  `db:"hasContent"    json:"hasContent"`
+	LastRunId     string                `db:"lastRunRef"    json:"lastRunId"`
+	LastRunStatus WorkflowRunStatusType `db:"lastRunStatus" json:"lastRunStatus"`
+	LastRunTime   time.Time             `db:"lastRunTime"   json:"lastRunTime"`
 }
 
 type WorkflowGraph struct {
@@ -74,6 +71,10 @@ func (g *WorkflowGraph) Clone() *WorkflowGraph {
 
 type WorkflowTriggerType string
 
+func (t WorkflowTriggerType) String() string {
+	return string(t)
+}
+
 const (
 	WorkflowTriggerTypeScheduled = WorkflowTriggerType("scheduled")
 	WorkflowTriggerTypeManual    = WorkflowTriggerType("manual")
@@ -87,6 +88,10 @@ type WorkflowNode struct {
 }
 
 type WorkflowNodeType string
+
+func (t WorkflowNodeType) String() string {
+	return string(t)
+}
 
 const (
 	WorkflowNodeTypeStart       = WorkflowNodeType("start")
@@ -136,18 +141,16 @@ func (c WorkflowNodeConfig) AsBranchBlock() WorkflowNodeConfigForBranchBlock {
 }
 
 func (c WorkflowNodeConfig) AsBizApply() WorkflowNodeConfigForBizApply {
-	domains := lo.Filter(strings.Split(xmaps.GetString(c, "domains"), ";"), func(s string, _ int) bool { return s != "" })
-	nameservers := lo.Filter(strings.Split(xmaps.GetString(c, "nameservers"), ";"), func(s string, _ int) bool { return s != "" })
-
 	return WorkflowNodeConfigForBizApply{
-		Domains:               domains,
+		Domains:               xmaps.GetStringsBySplit(c, "domains", ";"),
+		IPAddrs:               xmaps.GetStringsBySplit(c, "ipaddrs", ";"),
 		ContactEmail:          xmaps.GetString(c, "contactEmail"),
 		ChallengeType:         xmaps.GetString(c, "challengeType"),
 		Provider:              xmaps.GetString(c, "provider"),
 		ProviderAccessId:      xmaps.GetString(c, "providerAccessId"),
 		ProviderConfig:        xmaps.GetKVMapAny(c, "providerConfig"),
 		KeySource:             xmaps.GetOrDefaultString(c, "keySource", "auto"),
-		KeyAlgorithm:          xmaps.GetOrDefaultString(c, "keyAlgorithm", string(CertificateKeyAlgorithmTypeRSA2048)),
+		KeyAlgorithm:          xmaps.GetOrDefaultString(c, "keyAlgorithm", CertificateKeyAlgorithmTypeRSA2048.String()),
 		KeyContent:            xmaps.GetString(c, "keyContent"),
 		CAProvider:            xmaps.GetString(c, "caProvider"),
 		CAProviderAccessId:    xmaps.GetString(c, "caProviderAccessId"),
@@ -155,11 +158,12 @@ func (c WorkflowNodeConfig) AsBizApply() WorkflowNodeConfigForBizApply {
 		ValidityLifetime:      xmaps.GetString(c, "validityLifetime"),
 		PreferredChain:        xmaps.GetString(c, "preferredChain"),
 		ACMEProfile:           xmaps.GetString(c, "acmeProfile"),
-		Nameservers:           nameservers,
+		Nameservers:           xmaps.GetStringsBySplit(c, "nameservers", ";"),
 		DnsPropagationWait:    xmaps.GetInt(c, "dnsPropagationWait"),
 		DnsPropagationTimeout: xmaps.GetInt(c, "dnsPropagationTimeout"),
 		DnsTTL:                xmaps.GetInt(c, "dnsTTL"),
 		HttpDelayWait:         xmaps.GetInt(c, "httpDelayWait"),
+		DisableCommonName:     xmaps.GetBool(c, "disableCommonName"),
 		DisableFollowCNAME:    xmaps.GetBool(c, "disableFollowCNAME"),
 		DisableARI:            xmaps.GetBool(c, "disableARI"),
 		SkipBeforeExpiryDays:  xmaps.GetInt(c, "skipBeforeExpiryDays"),
@@ -215,6 +219,7 @@ type WorkflowNodeConfigForBranchBlock struct {
 
 type WorkflowNodeConfigForBizApply struct {
 	Domains               []string       `json:"domains"`                         // 域名列表，以半角分号分隔
+	IPAddrs               []string       `json:"ipaddrs"`                         // IP 地址列表，以半角分号分隔
 	ContactEmail          string         `json:"contactEmail"`                    // 联系邮箱
 	ChallengeType         string         `json:"challengeType"`                   // 质询方式
 	Provider              string         `json:"provider"`                        // 质询提供商
@@ -229,11 +234,12 @@ type WorkflowNodeConfigForBizApply struct {
 	ValidityLifetime      string         `json:"validityLifetime,omitempty"`      // 有效期，形如 "30d"、"6h"
 	PreferredChain        string         `json:"preferredChain,omitempty"`        // 首选证书链
 	ACMEProfile           string         `json:"acmeProfile,omitempty"`           // ACME Profiles Extension
-	Nameservers           []string       `json:"nameservers,omitempty"`           // DNS 服务器列表，以半角分号分隔
-	DnsPropagationWait    int            `json:"dnsPropagationWait,omitempty"`    // DNS 传播等待时间，等同于 lego 的 `--dns-propagation-wait` 参数
-	DnsPropagationTimeout int            `json:"dnsPropagationTimeout,omitempty"` // DNS 传播检查超时时间（零值时使用提供商的默认值）
-	DnsTTL                int            `json:"dnsTTL,omitempty"`                // DNS 解析记录 TTL（零值时使用提供商的默认值）
-	HttpDelayWait         int            `json:"httpDelayWait,omitempty"`         // HTTP 等待时间
+	Nameservers           []string       `json:"nameservers,omitempty"`           // DNS 服务器列表，以半角分号分隔。等同于 lego 的 `--dns.resolvers` 参数
+	DnsPropagationWait    int            `json:"dnsPropagationWait,omitempty"`    // DNS 传播等待时间。等同于 lego 的 `--dns.propagation.wait` 参数
+	DnsPropagationTimeout int            `json:"dnsPropagationTimeout,omitempty"` // DNS 传播检查超时时间。等同于 lego 的 `--dns.timeout` 参数
+	DnsTTL                int            `json:"dnsTTL,omitempty"`                // DNS 解析记录 TTL
+	HttpDelayWait         int            `json:"httpDelayWait,omitempty"`         // HTTP 等待时间。等同于 lego 的 `--http.delay` 参数
+	DisableCommonName     bool           `json:"disableCommonName,omitempty"`     // 是否不包含 CommonName
 	DisableFollowCNAME    bool           `json:"disableFollowCNAME,omitempty"`    // 是否关闭 CNAME 跟随
 	DisableARI            bool           `json:"disableARI,omitempty"`            // 是否关闭 ARI
 	SkipBeforeExpiryDays  int            `json:"skipBeforeExpiryDays,omitempty"`  // 证书到期前多少天前跳过续期

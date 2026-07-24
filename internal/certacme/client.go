@@ -1,9 +1,13 @@
 package certacme
 
 import (
+	"context"
 	"errors"
+	"fmt"
 
-	"github.com/go-acme/lego/v4/lego"
+	"github.com/go-acme/lego/v5/lego"
+
+	"github.com/certimate-go/certimate/internal/app"
 )
 
 type ACMEClient struct {
@@ -11,21 +15,21 @@ type ACMEClient struct {
 	account *ACMEAccount
 }
 
+// Deprecated: use [NewACMEClientWithAccount] instead.
 func NewACMEClient(config *ACMEConfig, email string, configures ...func(*lego.Config) error) (*ACMEClient, error) {
-	account, err := NewACMEAccountWithSingleFlight(config, email)
+	account, err := CreateACMEAccountWithSingleFlight(context.Background(), config, email)
 	if err != nil {
 		return nil, err
 	}
 
-	tconfigures := []func(*lego.Config) error{
+	mergedConfigures := []func(*lego.Config) error{
 		func(legoCfg *lego.Config) error {
 			legoCfg.CADirURL = config.CADirUrl
-			legoCfg.Certificate.KeyType = config.CertifierKeyType
 			return nil
 		},
 	}
-	tconfigures = append(tconfigures, configures...)
-	return newACMEClientWithAccount(account, tconfigures...)
+	mergedConfigures = append(mergedConfigures, configures...)
+	return newACMEClientWithAccount(account, mergedConfigures...)
 }
 
 func NewACMEClientWithAccount(account *ACMEAccount, configures ...func(*lego.Config) error) (*ACMEClient, error) {
@@ -34,11 +38,12 @@ func NewACMEClientWithAccount(account *ACMEAccount, configures ...func(*lego.Con
 
 func newACMEClientWithAccount(account *ACMEAccount, configures ...func(*lego.Config) error) (*ACMEClient, error) {
 	if account == nil {
-		return nil, errors.New("the acme account is nil")
+		return nil, fmt.Errorf("the acme account is nil")
 	}
 
 	legoCfg := lego.NewConfig(account)
-	legoCfg.CADirURL = account.ACMEDirUrl
+	legoCfg.UserAgent = app.AppUserAgent
+	legoCfg.CADirURL = account.ACMEDirectoryUrl
 
 	errs := make([]error, 0)
 	for _, configure := range configures {

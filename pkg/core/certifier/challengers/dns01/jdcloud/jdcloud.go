@@ -1,11 +1,12 @@
 package jdcloud
 
 import (
-	"errors"
+	"fmt"
 	"time"
 
-	"github.com/certimate-go/certimate/pkg/core/certifier"
-	"github.com/certimate-go/certimate/pkg/core/certifier/challengers/dns01/jdcloud/internal"
+	"github.com/go-acme/lego/v5/providers/dns/jdcloud"
+
+	"github.com/certimate-go/certimate/pkg/core"
 )
 
 type ChallengerConfig struct {
@@ -16,21 +17,21 @@ type ChallengerConfig struct {
 	DnsTTL                int    `json:"dnsTTL,omitempty"`
 }
 
-func NewChallenger(config *ChallengerConfig) (certifier.ACMEChallenger, error) {
+func NewChallenger(config *ChallengerConfig) (core.ACMEChallenger, error) {
 	if config == nil {
-		return nil, errors.New("the configuration of the acme challenge provider is nil")
+		return nil, fmt.Errorf("the configuration of the acme challenge provider is nil")
 	}
 
 	regionId := config.RegionId
 	if regionId == "" {
-		// 京东云的 SDK 要求必须传一个区域，实际上 DNS-01 流程里用不到，但不传会报错
+		// 京东云的 SDK 要求必须传一个区域，实际上 DNS 服务用不到，但不传会报错
 		regionId = "cn-north-1"
 	}
 
-	providerConfig := internal.NewDefaultConfig()
+	providerConfig := jdcloud.NewDefaultConfig()
 	providerConfig.AccessKeyID = config.AccessKeyId
 	providerConfig.AccessKeySecret = config.AccessKeySecret
-	providerConfig.RegionId = regionId
+	providerConfig.RegionID = regionId
 	if config.DnsPropagationTimeout != 0 {
 		providerConfig.PropagationTimeout = time.Duration(config.DnsPropagationTimeout) * time.Second
 	}
@@ -38,7 +39,7 @@ func NewChallenger(config *ChallengerConfig) (certifier.ACMEChallenger, error) {
 		providerConfig.TTL = config.DnsTTL
 	}
 
-	provider, err := internal.NewDNSProviderConfig(providerConfig)
+	provider, err := jdcloud.NewDNSProviderConfig(providerConfig)
 	if err != nil {
 		return nil, err
 	}

@@ -1,14 +1,19 @@
-package discordbot
+package slackbot
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 
 	"github.com/go-resty/resty/v2"
 
-	"github.com/certimate-go/certimate/pkg/core/notifier"
+	"github.com/certimate-go/certimate/internal/app"
+	"github.com/certimate-go/certimate/pkg/core"
+)
+
+type (
+	Provider     = core.Notifier
+	NotifyResult = core.NotifierNotifyResult
 )
 
 type NotifierConfig struct {
@@ -24,17 +29,17 @@ type Notifier struct {
 	httpClient *resty.Client
 }
 
-var _ notifier.Provider = (*Notifier)(nil)
+var _ Provider = (*Notifier)(nil)
 
 func NewNotifier(config *NotifierConfig) (*Notifier, error) {
 	if config == nil {
-		return nil, errors.New("the configuration of the notifier provider is nil")
+		return nil, fmt.Errorf("the configuration of the notifier provider is nil")
 	}
 
 	client := resty.New().
-		SetHeader("Authorization", fmt.Sprintf("Bearer %s", config.BotToken)).
+		SetHeader("Authorization", "Bearer "+config.BotToken).
 		SetHeader("Content-Type", "application/json").
-		SetHeader("User-Agent", "certimate")
+		SetHeader("User-Agent", app.AppUserAgent)
 
 	return &Notifier{
 		config:     config,
@@ -51,7 +56,7 @@ func (n *Notifier) SetLogger(logger *slog.Logger) {
 	}
 }
 
-func (n *Notifier) Notify(ctx context.Context, subject string, message string) (*notifier.NotifyResult, error) {
+func (n *Notifier) Notify(ctx context.Context, subject string, message string) (*NotifyResult, error) {
 	// REF: https://docs.slack.dev/messaging/sending-and-scheduling-messages#publishing
 	req := n.httpClient.R().
 		SetContext(ctx).
@@ -64,8 +69,8 @@ func (n *Notifier) Notify(ctx context.Context, subject string, message string) (
 	if err != nil {
 		return nil, fmt.Errorf("slack api error: failed to send request: %w", err)
 	} else if resp.IsError() {
-		return nil, fmt.Errorf("slack api error: unexpected status code: %d, resp: %s", resp.StatusCode(), resp.String())
+		return nil, fmt.Errorf("slack api error: unexpected status code: %d (resp: %s)", resp.StatusCode(), resp.String())
 	}
 
-	return &notifier.NotifyResult{}, nil
+	return &NotifyResult{}, nil
 }

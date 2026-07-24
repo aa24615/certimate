@@ -2,7 +2,10 @@
 
 import { type WorkflowRunModel } from "@/domain/workflowRun";
 
-import { COLLECTION_NAME_WORKFLOW_RUN, getPocketBase } from "./_pocketbase";
+import { COLLECTION_NAME_WORKFLOW_OUTPUT, COLLECTION_NAME_WORKFLOW_RUN, getPocketBase } from "./_pocketbase";
+
+const pb = getPocketBase();
+const pbco = pb.collection(COLLECTION_NAME_WORKFLOW_RUN);
 
 const _commonFields = ["id", "status", "trigger", "startedAt", "endedAt", "error", "created", "updated", "deleted"];
 const _expandFields = ["expand.workflowRef.id", "expand.workflowRef.name", "expand.workflowRef.description"];
@@ -18,35 +21,33 @@ export const list = async ({
   perPage?: number;
   expand?: boolean;
 }) => {
-  const pb = getPocketBase();
-
   const filters: string[] = [];
   if (workflowId) {
     filters.push(pb.filter("workflowRef={:workflowId}", { workflowId: workflowId }));
   }
 
-  return await pb.collection(COLLECTION_NAME_WORKFLOW_RUN).getList<WorkflowRunModel>(page, perPage, {
+  const list = await pbco.getList<WorkflowRunModel>(page, perPage, {
     expand: expand ? ["workflowRef"].join(",") : void 0,
     fields: [..._commonFields, ..._expandFields].join(","),
     filter: filters.join(" && "),
     sort: "-created",
     requestKey: null,
   });
+  await enrichOutputs(list.items);
+  return list;
 };
 
 export const get = async (id: string) => {
-  return await getPocketBase()
-    .collection(COLLECTION_NAME_WORKFLOW_RUN)
-    .getOne<WorkflowRunModel>(id, {
-      expand: ["workflowRef"].join(","),
-      fields: ["*", ..._expandFields].join(","),
-      requestKey: null,
-    });
+  const record = await pbco.getOne<WorkflowRunModel>(id, {
+    expand: ["workflowRef"].join(","),
+    fields: ["*", ..._expandFields].join(","),
+    requestKey: null,
+  });
+  await enrichOutputs(record);
+  return record;
 };
 
 export const remove = async (record: MaybeModelRecordWithId<WorkflowRunModel> | MaybeModelRecordWithId<WorkflowRunModel>[]) => {
-  const pb = getPocketBase();
-
   if (Array.isArray(record)) {
     const batch = pb.createBatch();
     for (const item of record) {
@@ -55,15 +56,42 @@ export const remove = async (record: MaybeModelRecordWithId<WorkflowRunModel> | 
     const res = await batch.send();
     return res.every((e) => e.status >= 200 && e.status < 400);
   } else {
-    await pb.collection(COLLECTION_NAME_WORKFLOW_RUN).delete(record.id!);
+    await pbco.delete(record.id!);
     return true;
   }
 };
 
 export const subscribe = async (id: string, cb: (e: RecordSubscription<WorkflowRunModel>) => void) => {
-  return getPocketBase().collection(COLLECTION_NAME_WORKFLOW_RUN).subscribe(id, cb);
+  return pbco.subscribe(id, cb);
 };
 
 export const unsubscribe = async (id: string) => {
-  return getPocketBase().collection(COLLECTION_NAME_WORKFLOW_RUN).unsubscribe(id);
+  return pbco.unsubscribe(id);
+};
+
+const enrichOutputs = async (records: WorkflowRunModel | WorkflowRunModel[]) => {
+  if (!Array.isArray(records)) {
+    records = [records];
+  }
+
+  const runIds = Array.from(new Set(records.map((e) => e.id)));
+  if (runIds.length === 0) {
+    return;
+  }
+
+  const list = await pb.collection(COLLECTION_NAME_WORKFLOW_OUTPUT).getFullList({
+    batch: 65535,
+    fields: ["id", "runRef", "outputs"].join(","),
+    filter: "(" + runIds.map((runId) => pb.filter("runRef={:runId}", { runId })).join(" || ") + ") && outputs!=null",
+    sort: "created",
+    requestKey: null,
+  });
+
+  for (const record of records) {
+    const outputs = list
+      .filter((e) => e.runRef === record.id)
+      .map((e) => e.outputs)
+      .flat();
+    record.outputs = outputs;
+  }
 };

@@ -2,19 +2,24 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { IconCirclePlus, IconCopy, IconDots, IconEdit, IconHierarchy3, IconPlayerPlay, IconPlus, IconReload, IconTrash } from "@tabler/icons-react";
-import { useRequest } from "ahooks";
-import { App, Button, Dropdown, Input, Segmented, Skeleton, Switch, Table, type TableProps, Typography, theme } from "antd";
+import { useControllableValue, useRequest } from "ahooks";
+import { App, Button, Dropdown, Form, Input, Segmented, Skeleton, Switch, Table, type TableProps, Typography, theme } from "antd";
+import { createSchemaFieldRule } from "antd-zod";
 import dayjs from "dayjs";
 import { ClientResponseError } from "pocketbase";
+import { z } from "zod";
 
 import { startRun as startWorkflowRun } from "@/api/workflows";
+import CodeTextInput from "@/components/CodeTextInput";
+import DrawerForm from "@/components/DrawerForm";
 import Empty from "@/components/Empty";
 import Show from "@/components/Show";
+import WorkflowGraphExportBox from "@/components/workflow/WorkflowGraphExportBox";
 import WorkflowStatus from "@/components/workflow/WorkflowStatus";
 import { WORKFLOW_TRIGGERS, type WorkflowModel, duplicateNodes } from "@/domain/workflow";
-import { useAppSettings } from "@/hooks";
+import { useAntdForm, useAppSettings } from "@/hooks";
 import { get as getWorkflow, list as listWorkflows, remove as removeWorkflow, save as saveWorkflow } from "@/repository/workflow";
-import { getErrMsg } from "@/utils/error";
+import { unwrapErrMsg } from "@/utils/error";
 
 const WorkflowList = () => {
   const navigate = useNavigate();
@@ -50,9 +55,11 @@ const WorkflowList = () => {
       render: (_, record) => (
         <div className="flex max-w-full flex-col gap-1 truncate">
           <Typography.Text ellipsis>{record.name || "\u00A0"}</Typography.Text>
-          <Typography.Text ellipsis type="secondary">
-            {record.description || "\u00A0"}
-          </Typography.Text>
+          {record.description && (
+            <Typography.Text ellipsis type="secondary">
+              {record.description}
+            </Typography.Text>
+          )}
         </div>
       ),
     },
@@ -133,8 +140,8 @@ const WorkflowList = () => {
           menu={{
             items: [
               {
-                key: "edit",
-                label: t("workflow.action.edit.menu"),
+                key: "modify",
+                label: t("workflow.action.modify.menu"),
                 icon: (
                   <span className="anticon scale-125">
                     <IconEdit size="1em" />
@@ -280,12 +287,15 @@ const WorkflowList = () => {
         }
 
         console.error(err);
-        notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+        notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
 
         throw err;
       },
     }
   );
+
+  const [duplicateDrawerOpen, setDuplicateDrawerOpen] = useState(false);
+  const [duplicateDrawerData, setDuplicateDrawerData] = useState<Nullish<WorkflowModel>>();
 
   const handleSearch = (value: string) => {
     setFilters((prev) => ({ ...prev, keyword: value.trim() }));
@@ -314,7 +324,7 @@ const WorkflowList = () => {
   const handleRecordActiveChange = async (workflow: WorkflowModel) => {
     try {
       if (!workflow.enabled && !workflow.hasContent) {
-        message.warning(t("workflow.action.enable.errmsg.unpublished"));
+        message.warning(t("workflow.text.unpublished_warning"));
         return;
       }
 
@@ -335,7 +345,7 @@ const WorkflowList = () => {
       }
     } catch (err) {
       console.error(err);
-      notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+      notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
     }
   };
 
@@ -343,37 +353,23 @@ const WorkflowList = () => {
     try {
       await startWorkflowRun(workflow.id);
 
-      message.info(t("workflow.action.execute.prompt"));
+      message.info(t("workflow.text.running_prompt"));
     } catch (err) {
       console.error(err);
-      notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+      notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
     }
   };
 
-  const handleRecordDuplicateClick = (workflow: WorkflowModel) => {
-    modal.confirm({
-      title: t("workflow.action.duplicate.modal.title", { name: workflow.name }),
-      content: t("workflow.action.duplicate.modal.content"),
-      onOk: async () => {
-        try {
-          workflow = await getWorkflow(workflow.id);
-          const workflowCopy = {
-            name: `${workflow.name}-copy`,
-            description: workflow.description,
-            trigger: workflow.trigger,
-            triggerCron: workflow.triggerCron,
-            graphDraft: { nodes: duplicateNodes(workflow.graphDraft?.nodes ?? [], { withCopySuffix: false }) },
-            hasDraft: true,
-          } as WorkflowModel;
-          const resp = await saveWorkflow(workflowCopy);
-          if (resp) {
-            refreshData();
-          }
-        } catch (err) {
-          console.error(err);
-          notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
-        }
-      },
+  const handleRecordDuplicateClick = async (workflow: WorkflowModel) => {
+    const data = await getWorkflow(workflow.id);
+    setDuplicateDrawerOpen(true);
+    setDuplicateDrawerData({
+      name: `${data.name}-copy`,
+      description: data.description,
+      trigger: data.trigger,
+      triggerCron: data.triggerCron,
+      graphDraft: { nodes: duplicateNodes(data.graphDraft?.nodes ?? [], { withCopySuffix: false }) },
+      hasDraft: true,
     });
   };
 
@@ -397,7 +393,7 @@ const WorkflowList = () => {
           }
         } catch (err) {
           console.error(err);
-          notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+          notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
         }
       },
     });
@@ -429,17 +425,29 @@ const WorkflowList = () => {
           }
         } catch (err) {
           console.error(err);
-          notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+          notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
         }
       },
     });
   };
 
+  const handleDuplicateDrawerSubmit = async (values: Nullish<WorkflowModel>) => {
+    try {
+      const resp = await saveWorkflow(values);
+      if (resp) {
+        refreshData();
+      }
+    } catch (err) {
+      console.error(err);
+      notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
+    }
+  };
+
   return (
     <div className="px-6 py-4">
       <div className="container">
-        <h1>{t("workflow.page.title")}</h1>
-        <p className="text-base text-gray-500">{t("workflow.page.subtitle")}</p>
+        <h1>{t("workflow.page.heading")}</h1>
+        <p className="text-base text-gray-500">{t("workflow.page.subheading")}</p>
       </div>
 
       <div className="container">
@@ -465,7 +473,7 @@ const WorkflowList = () => {
                 className="text-sm placeholder:text-sm"
                 allowClear
                 defaultValue={filters["keyword"] as string}
-                placeholder={t("workflow.search.placeholder")}
+                placeholder={t("workflow.action.search.input.placeholder")}
                 size="large"
                 onSearch={handleSearch}
               />
@@ -492,8 +500,8 @@ const WorkflowList = () => {
               ) : (
                 <Empty
                   className="py-24"
-                  title={t("workflow.nodata.title")}
-                  description={loadError ? getErrMsg(loadError) : t("workflow.nodata.description")}
+                  title={loadError ? t("common.text.nodata_failed") : t("workflow.text.nodata")}
+                  description={loadError ? unwrapErrMsg(loadError) : t("workflow.text.nodata_description")}
                   icon={<IconHierarchy3 size={24} />}
                   extra={
                     loadError ? (
@@ -502,7 +510,7 @@ const WorkflowList = () => {
                       </Button>
                     ) : (
                       <Button icon={<IconCirclePlus size="1.25em" />} type="primary" onClick={handleCreateClick}>
-                        {t("workflow.nodata.button")}
+                        {t("workflow.text.nodata_button")}
                       </Button>
                     )
                   }
@@ -547,9 +555,95 @@ const WorkflowList = () => {
               </div>
             </div>
           </Show>
+
+          <InternalDuplicateDrawer
+            data={duplicateDrawerData}
+            open={duplicateDrawerOpen}
+            afterClose={() => setDuplicateDrawerOpen(false)}
+            onOpenChange={(open) => setDuplicateDrawerOpen(open)}
+            onSubmit={handleDuplicateDrawerSubmit}
+          />
         </div>
       </div>
     </div>
+  );
+};
+
+const InternalDuplicateDrawer = ({
+  data,
+  trigger,
+  onSubmit,
+  ...props
+}: {
+  afterClose?: () => void;
+  data?: Nullish<WorkflowModel>;
+  open: boolean;
+  trigger?: React.ReactNode;
+  onOpenChange?: (open: boolean) => void;
+  onSubmit?: (record: Nullish<WorkflowModel>) => void;
+}) => {
+  const { t } = useTranslation();
+
+  const [open, setOpen] = useControllableValue<boolean>(props, {
+    valuePropName: "open",
+    defaultValuePropName: "defaultOpen",
+    trigger: "onOpenChange",
+  });
+
+  const afterClose = () => {
+    formInst.resetFields();
+    props.afterClose?.();
+  };
+
+  const formSchema = z.object({
+    name: z.string().nonempty(),
+    description: z.string().nullish(),
+  });
+  const formRule = createSchemaFieldRule(formSchema);
+  const { form: formInst, formProps } = useAntdForm<z.infer<typeof formSchema>>({
+    name: "viewWorkflowList_InternalDuplicateDrawer",
+    initialValues: data,
+  });
+
+  const handleFormFinish = async (values: z.infer<typeof formSchema>) => {
+    await onSubmit?.(values);
+    setOpen(false);
+  };
+
+  return (
+    <DrawerForm
+      {...formProps}
+      clearOnDestroy
+      drawerProps={{ autoFocus: true, destroyOnHidden: true, size: "large", afterOpenChange: (open) => !open && afterClose?.() }}
+      form={formInst}
+      layout="vertical"
+      okText={t("common.button.create")}
+      open={open}
+      preserve={false}
+      title={t("workflow.action.create.modal.title")}
+      trigger={trigger}
+      validateTrigger="onSubmit"
+      onFinish={handleFormFinish}
+      onOpenChange={props.onOpenChange}
+    >
+      <Form.Item name="name" label={t("workflow.detail.baseinfo.name.label")} rules={[formRule]}>
+        <Input maxLength={100} placeholder={t("workflow.detail.baseinfo.name.placeholder")} />
+      </Form.Item>
+
+      <Form.Item name="description" label={t("workflow.detail.baseinfo.description.label")} rules={[formRule]}>
+        <Input placeholder={t("workflow.detail.baseinfo.description.placeholder")} />
+      </Form.Item>
+
+      <Form.Item label={t("workflow.detail.baseinfo.graph.label")}>
+        <CodeTextInput
+          height="calc(min(60vh, 512px))"
+          language="yaml"
+          lineWrapping={false}
+          value={data?.graphDraft ? WorkflowGraphExportBox.serialize(data.graphDraft, "yaml") : void 0}
+          readOnly
+        />
+      </Form.Item>
+    </DrawerForm>
   );
 };
 

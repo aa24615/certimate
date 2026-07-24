@@ -2,16 +2,22 @@ package gcorecdn
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	gcore "github.com/G-Core/gcorelabscdn-go/gcore/provider"
 	"github.com/G-Core/gcorelabscdn-go/sslcerts"
 
-	"github.com/certimate-go/certimate/pkg/core/certmgr"
-	gcoresdk "github.com/certimate-go/certimate/pkg/sdk3rd/gcore"
+	"github.com/certimate-go/certimate/pkg/core"
+	xgcore "github.com/certimate-go/certimate/pkg/utils/third-party/gcore"
+)
+
+type (
+	Provider      = core.Certmgr
+	UploadResult  = core.CertmgrUploadResult
+	ReplaceResult = core.CertmgrReplaceResult
 )
 
 type CertmgrConfig struct {
@@ -25,11 +31,11 @@ type Certmgr struct {
 	sdkClient *sslcerts.Service
 }
 
-var _ certmgr.Provider = (*Certmgr)(nil)
+var _ Provider = (*Certmgr)(nil)
 
 func NewCertmgr(config *CertmgrConfig) (*Certmgr, error) {
 	if config == nil {
-		return nil, errors.New("the configuration of the certmgr provider is nil")
+		return nil, fmt.Errorf("the configuration of the certmgr provider is nil")
 	}
 
 	client, err := createSDKClient(config.ApiToken)
@@ -52,40 +58,67 @@ func (c *Certmgr) SetLogger(logger *slog.Logger) {
 	}
 }
 
-func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*certmgr.UploadResult, error) {
-	// 新增证书
-	// REF: https://api.gcore.com/docs/cdn#tag/SSL-certificates/operation/add_ssl_certificates
-	createCertificateReq := &sslcerts.CreateRequest{
+func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*UploadResult, error) {
+	// Add SSL certificate
+	// REF: https://gcore.com/docs/api-reference/cdn/ssl-certificates/add-ssl-certificate
+	addSSLDataReq := &sslcerts.CreateRequest{
 		Name:           fmt.Sprintf("certimate_%d", time.Now().UnixMilli()),
 		Cert:           certPEM,
 		PrivateKey:     privkeyPEM,
 		Automated:      false,
 		ValidateRootCA: false,
 	}
-	createCertificateResp, err := c.sdkClient.Create(ctx, createCertificateReq)
-	c.logger.Debug("sdk request 'sslcerts.Create'", slog.Any("request", createCertificateReq), slog.Any("response", createCertificateResp))
+	addSSLDataResp, err := c.sdkClient.Create(ctx, addSSLDataReq)
+	c.logger.Debug("sdk request 'sslData.Add'", slog.Any("request", addSSLDataReq), slog.Any("response", addSSLDataResp))
 	if err != nil {
-		return nil, fmt.Errorf("failed to execute sdk request 'sslcerts.Create': %w", err)
+		return nil, fmt.Errorf("failed to execute sdk request 'sslData.Add': %w", err)
 	}
 
-	return &certmgr.UploadResult{
-		CertId:   fmt.Sprintf("%d", createCertificateResp.ID),
-		CertName: createCertificateResp.Name,
+	return &UploadResult{
+		CertId:   fmt.Sprintf("%d", addSSLDataResp.ID),
+		CertName: addSSLDataResp.Name,
 	}, nil
 }
 
-func (c *Certmgr) Replace(ctx context.Context, certIdOrName string, certPEM, privkeyPEM string) (*certmgr.OperateResult, error) {
-	return nil, certmgr.ErrUnsupported
+func (c *Certmgr) Replace(ctx context.Context, certIdOrName string, certPEM, privkeyPEM string) (*ReplaceResult, error) {
+	sslId, err := strconv.ParseInt(certIdOrName, 10, 64)
+	if err != nil {
+		return nil, err
+	}
+
+	// Get SSL certificate details
+	// REF: https://gcore.com/docs/api-reference/cdn/ssl-certificates/get-ssl-certificate-details
+	getSSLDataDetailResp, err := c.sdkClient.Get(ctx, sslId)
+	c.logger.Debug("sdk request 'sslData.GetDetail'", slog.Any("params.sslId", sslId), slog.Any("response", getSSLDataDetailResp))
+	if err != nil {
+		return nil, fmt.Errorf("failed to execute sdk request 'sslData.GetDetail': %w", err)
+	}
+
+	// Change SSL certificate
+	// REF: https://gcore.com/docs/api-reference/cdn/ssl-certificates/change-ssl-certificate
+	changeSSLDataReq := &sslcerts.UpdateRequest{
+		Name:           getSSLDataDetailResp.Name,
+		Cert:           certPEM,
+		PrivateKey:     privkeyPEM,
+		ValidateRootCA: false,
+	}
+	changeSSLDataResp, err := c.sdkClient.Update(ctx, sslId, changeSSLDataReq)
+	c.logger.Debug("sdk request 'sslData.Change'", slog.Any("request", changeSSLDataReq), slog.Any("response", changeSSLDataResp))
+	if err != nil {
+		return nil, fmt.Errorf("failed to execute sdk request 'sslData.Change': %w", err)
+	}
+
+	return &ReplaceResult{}, nil
 }
 
 func createSDKClient(apiToken string) (*sslcerts.Service, error) {
 	if apiToken == "" {
-		return nil, errors.New("invalid gcore api token")
+		return nil, fmt.Errorf("gcore: invalid api token")
 	}
 
 	requester := gcore.NewClient(
-		gcoresdk.BASE_URL,
-		gcore.WithSigner(gcoresdk.NewAuthRequestSigner(apiToken)),
+		xgcore.BASE_URL,
+		gcore.WithSigner(xgcore.NewAuthRequestSigner(apiToken)),
 	)
 	service := sslcerts.NewService(requester)
 	return service, nil

@@ -12,7 +12,7 @@ import WorkflowGraphExportModal from "@/components/workflow/WorkflowGraphExportM
 import WorkflowGraphImportModal from "@/components/workflow/WorkflowGraphImportModal";
 import { useAppSettings, useZustandShallowSelector } from "@/hooks";
 import { useWorkflowStore } from "@/stores/workflow";
-import { getErrMsg } from "@/utils/error";
+import { unwrapErrMsg } from "@/utils/error";
 
 const WorkflowDetailDesign = () => {
   const { t } = useTranslation();
@@ -55,7 +55,7 @@ const WorkflowDetailDesign = () => {
       await workflowStore.orchestrate(graph);
     } catch (err) {
       console.error(err);
-      notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+      notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
     } finally {
       designerPending.current = false;
     }
@@ -72,7 +72,7 @@ const WorkflowDetailDesign = () => {
           message.success(t("common.text.operation_succeeded"));
         } catch (err) {
           console.error(err);
-          notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+          notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
         }
       },
     });
@@ -94,7 +94,7 @@ const WorkflowDetailDesign = () => {
           message.success(t("common.text.operation_succeeded"));
         } catch (err) {
           console.error(err);
-          notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+          notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
         }
       },
     });
@@ -116,7 +116,7 @@ const WorkflowDetailDesign = () => {
       } catch (err) {
         console.error(err);
         message.destroy(loadingKey);
-        notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+        notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
       }
     });
   };
@@ -155,10 +155,15 @@ const WorkflowDetailDesign = () => {
                 <div className="flex flex-1 items-center justify-end gap-4 overflow-hidden">
                   <div className="flex-1 overflow-hidden">
                     <Show when={workflow.hasDraft!}>
-                      <Alert message={<div className="truncate">{t("workflow.detail.design.unpublished_draft.alert")}</div>} showIcon type="warning" />
+                      <Alert showIcon title={<div className="truncate">{t("workflow.detail.design.unpublished_draft.alert")}</div>} type="warning" />
                     </Show>
                   </div>
-                  <Space.Compact>
+                  <Space.Compact
+                    style={{
+                      backgroundColor: themeToken.colorBgContainer,
+                      borderRadius: themeToken.borderRadius,
+                    }}
+                  >
                     <Button disabled={workflowPublishDisabled} ghost type="primary" onClick={handlePublishClick}>
                       {t("workflow.detail.design.action.publish.button")}
                     </Button>
@@ -214,7 +219,7 @@ const WorkflowDetailDesign = () => {
 
           {!!designerError && (
             <div className="absolute top-1/2 left-1/2 z-10 w-full -translate-1/2 px-4">
-              <Result status="warning" title="Data corruption!" subTitle={`Error: ${getErrMsg(designerError)}`} />
+              <Result status="warning" title="Data corruption!" subTitle={`Error: ${unwrapErrMsg(designerError)}`} />
             </div>
           )}
 

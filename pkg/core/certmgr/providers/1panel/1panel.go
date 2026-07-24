@@ -3,16 +3,21 @@ package onepanelssl
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/certimate-go/certimate/pkg/core/certmgr"
+	"github.com/certimate-go/certimate/pkg/core"
 	onepanelsdk "github.com/certimate-go/certimate/pkg/sdk3rd/1panel"
 	onepanelsdk2 "github.com/certimate-go/certimate/pkg/sdk3rd/1panel/v2"
+)
+
+type (
+	Provider      = core.Certmgr
+	UploadResult  = core.CertmgrUploadResult
+	ReplaceResult = core.CertmgrReplaceResult
 )
 
 type CertmgrConfig struct {
@@ -24,6 +29,9 @@ type CertmgrConfig struct {
 	ApiKey string `json:"apiKey"`
 	// 是否允许不安全的连接。
 	AllowInsecureConnections bool `json:"allowInsecureConnections,omitempty"`
+	// 子节点名称。
+	// 选填。
+	NodeName string `json:"nodeName,omitempty"`
 }
 
 type Certmgr struct {
@@ -32,14 +40,14 @@ type Certmgr struct {
 	sdkClient any
 }
 
-var _ certmgr.Provider = (*Certmgr)(nil)
+var _ Provider = (*Certmgr)(nil)
 
 func NewCertmgr(config *CertmgrConfig) (*Certmgr, error) {
 	if config == nil {
-		return nil, errors.New("the configuration of the certmgr provider is nil")
+		return nil, fmt.Errorf("the configuration of the certmgr provider is nil")
 	}
 
-	client, err := createSDKClient(config.ServerUrl, config.ApiVersion, config.ApiKey, config.AllowInsecureConnections)
+	client, err := createSDKClient(config.ServerUrl, config.ApiVersion, config.ApiKey, config.AllowInsecureConnections, config.NodeName)
 	if err != nil {
 		return nil, fmt.Errorf("could not create client: %w", err)
 	}
@@ -59,7 +67,7 @@ func (c *Certmgr) SetLogger(logger *slog.Logger) {
 	}
 }
 
-func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*certmgr.UploadResult, error) {
+func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*UploadResult, error) {
 	// 避免重复上传
 	if upres, upok, err := c.tryGetResultIfCertExists(ctx, certPEM, privkeyPEM); err != nil {
 		return nil, err
@@ -81,10 +89,10 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 				Certificate: certPEM,
 				PrivateKey:  privkeyPEM,
 			}
-			websiteSSLUploadResp, err := sdkClient.WebsiteSSLUpload(websiteSSLUploadReq)
-			c.logger.Debug("sdk request '1panel.WebsiteSSLUpload'", slog.Any("request", websiteSSLUploadReq), slog.Any("response", websiteSSLUploadResp))
+			websiteSSLUploadResp, err := sdkClient.WebsiteSSLUploadWithContext(ctx, websiteSSLUploadReq)
+			c.logger.Debug("sdk request 'WebsiteSSLUpload'", slog.Any("request", websiteSSLUploadReq), slog.Any("response", websiteSSLUploadResp))
 			if err != nil {
-				return nil, fmt.Errorf("failed to execute sdk request '1panel.WebsiteSSLUpload': %w", err)
+				return nil, fmt.Errorf("failed to execute sdk request 'WebsiteSSLUpload': %w", err)
 			}
 		}
 
@@ -96,10 +104,10 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 				Certificate: certPEM,
 				PrivateKey:  privkeyPEM,
 			}
-			websiteSSLUploadResp, err := sdkClient.WebsiteSSLUpload(websiteSSLUploadReq)
-			c.logger.Debug("sdk request '1panel.WebsiteSSLUpload'", slog.Any("request", websiteSSLUploadReq), slog.Any("response", websiteSSLUploadResp))
+			websiteSSLUploadResp, err := sdkClient.WebsiteSSLUploadWithContext(ctx, websiteSSLUploadReq)
+			c.logger.Debug("sdk request 'WebsiteSSLUpload'", slog.Any("request", websiteSSLUploadReq), slog.Any("response", websiteSSLUploadResp))
 			if err != nil {
-				return nil, fmt.Errorf("failed to execute sdk request '1panel.WebsiteSSLUpload': %w", err)
+				return nil, fmt.Errorf("failed to execute sdk request 'WebsiteSSLUpload': %w", err)
 			}
 		}
 
@@ -117,7 +125,7 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 	}
 }
 
-func (c *Certmgr) Replace(ctx context.Context, certIdOrName string, certPEM, privkeyPEM string) (*certmgr.OperateResult, error) {
+func (c *Certmgr) Replace(ctx context.Context, certIdOrName string, certPEM, privkeyPEM string) (*ReplaceResult, error) {
 	sslId, err := strconv.ParseInt(certIdOrName, 10, 64)
 	if err != nil {
 		return nil, err
@@ -126,49 +134,35 @@ func (c *Certmgr) Replace(ctx context.Context, certIdOrName string, certPEM, pri
 	switch sdkClient := c.sdkClient.(type) {
 	case *onepanelsdk.Client:
 		{
-			// 获取证书详情
-			websiteSSLGetResp, err := sdkClient.WebsiteSSLGet(sslId)
-			c.logger.Debug("sdk request '1panel.WebsiteSSLGet'", slog.Int64("sslId", sslId), slog.Any("response", websiteSSLGetResp))
-			if err != nil {
-				return nil, fmt.Errorf("failed to execute sdk request '1panel.WebsiteSSLGet': %w", err)
-			}
-
 			// 更新证书
 			websiteSSLUploadReq := &onepanelsdk.WebsiteSSLUploadRequest{
 				SSLID:       sslId,
 				Type:        "paste",
-				Description: websiteSSLGetResp.Data.Description,
+				Description: "upload from Certimate",
 				Certificate: certPEM,
 				PrivateKey:  privkeyPEM,
 			}
-			websiteSSLUploadResp, err := sdkClient.WebsiteSSLUpload(websiteSSLUploadReq)
-			c.logger.Debug("sdk request '1panel.WebsiteSSLUpload'", slog.Any("request", websiteSSLUploadReq), slog.Any("response", websiteSSLUploadResp))
+			websiteSSLUploadResp, err := sdkClient.WebsiteSSLUploadWithContext(ctx, websiteSSLUploadReq)
+			c.logger.Debug("sdk request 'WebsiteSSLUpload'", slog.Any("request", websiteSSLUploadReq), slog.Any("response", websiteSSLUploadResp))
 			if err != nil {
-				return nil, fmt.Errorf("failed to execute sdk request '1panel.WebsiteSSLUpload': %w", err)
+				return nil, fmt.Errorf("failed to execute sdk request 'WebsiteSSLUpload': %w", err)
 			}
 		}
 
 	case *onepanelsdk2.Client:
 		{
-			// 获取证书详情
-			websiteSSLGetResp, err := sdkClient.WebsiteSSLGet(sslId)
-			c.logger.Debug("sdk request '1panel.WebsiteSSLGet'", slog.Any("sslId", sslId), slog.Any("response", websiteSSLGetResp))
-			if err != nil {
-				return nil, fmt.Errorf("failed to execute sdk request '1panel.WebsiteSSLGet': %w", err)
-			}
-
 			// 更新证书
 			websiteSSLUploadReq := &onepanelsdk2.WebsiteSSLUploadRequest{
 				SSLID:       sslId,
 				Type:        "paste",
-				Description: websiteSSLGetResp.Data.Description,
+				Description: "upload from Certimate",
 				Certificate: certPEM,
 				PrivateKey:  privkeyPEM,
 			}
-			websiteSSLUploadResp, err := sdkClient.WebsiteSSLUpload(websiteSSLUploadReq)
-			c.logger.Debug("sdk request '1panel.WebsiteSSLUpload'", slog.Any("request", websiteSSLUploadReq), slog.Any("response", websiteSSLUploadResp))
+			websiteSSLUploadResp, err := sdkClient.WebsiteSSLUploadWithContext(ctx, websiteSSLUploadReq)
+			c.logger.Debug("sdk request 'WebsiteSSLUpload'", slog.Any("request", websiteSSLUploadReq), slog.Any("response", websiteSSLUploadResp))
 			if err != nil {
-				return nil, fmt.Errorf("failed to execute sdk request '1panel.WebsiteSSLUpload': %w", err)
+				return nil, fmt.Errorf("failed to execute sdk request 'WebsiteSSLUpload': %w", err)
 			}
 		}
 
@@ -176,10 +170,10 @@ func (c *Certmgr) Replace(ctx context.Context, certIdOrName string, certPEM, pri
 		panic("unreachable")
 	}
 
-	return &certmgr.OperateResult{}, nil
+	return &ReplaceResult{}, nil
 }
 
-func (c *Certmgr) tryGetResultIfCertExists(ctx context.Context, certPEM, privkeyPEM string) (*certmgr.UploadResult, bool, error) {
+func (c *Certmgr) tryGetResultIfCertExists(ctx context.Context, certPEM, privkeyPEM string) (*UploadResult, bool, error) {
 	switch sdkClient := c.sdkClient.(type) {
 	case *onepanelsdk.Client:
 		{
@@ -196,10 +190,10 @@ func (c *Certmgr) tryGetResultIfCertExists(ctx context.Context, certPEM, privkey
 					Page:     int32(searchWebsiteSSLPage),
 					PageSize: int32(searchWebsiteSSLPageSize),
 				}
-				websiteSSLSearchResp, err := sdkClient.WebsiteSSLSearch(websiteSSLSearchReq)
-				c.logger.Debug("sdk request '1panel.WebsiteSSLSearch'", slog.Any("request", websiteSSLSearchReq), slog.Any("response", websiteSSLSearchResp))
+				websiteSSLSearchResp, err := sdkClient.WebsiteSSLSearchWithContext(ctx, websiteSSLSearchReq)
+				c.logger.Debug("sdk request 'WebsiteSSLSearch'", slog.Any("request", websiteSSLSearchReq), slog.Any("response", websiteSSLSearchResp))
 				if err != nil {
-					return nil, false, fmt.Errorf("failed to execute sdk request '1panel.WebsiteSSLSearch': %w", err)
+					return nil, false, fmt.Errorf("failed to execute sdk request 'WebsiteSSLSearch': %w", err)
 				}
 
 				if websiteSSLSearchResp.Data == nil {
@@ -213,14 +207,15 @@ func (c *Certmgr) tryGetResultIfCertExists(ctx context.Context, certPEM, privkey
 					newPrivkeyPEM := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(privkeyPEM, "\r", ""), "\n", ""))
 					if oldCertPEM == newCertPEM && oldPrivkeyPEM == newPrivkeyPEM {
 						// 如果已存在相同证书，直接返回
-						return &certmgr.UploadResult{
+						return &UploadResult{
 							CertId:   fmt.Sprintf("%d", sslItem.ID),
 							CertName: sslItem.Description,
 						}, true, nil
 					}
 				}
 
-				if len(websiteSSLSearchResp.Data.Items) < int(websiteSSLSearchResp.Data.Total) {
+				if len(websiteSSLSearchResp.Data.Items) < searchWebsiteSSLPageSize ||
+					searchWebsiteSSLPage*searchWebsiteSSLPageSize >= int(websiteSSLSearchResp.Data.Total) {
 					break
 				}
 
@@ -240,13 +235,15 @@ func (c *Certmgr) tryGetResultIfCertExists(ctx context.Context, certPEM, privkey
 				}
 
 				websiteSSLSearchReq := &onepanelsdk2.WebsiteSSLSearchRequest{
+					Order:    "null",
+					OrderBy:  "expire_date",
 					Page:     int32(searchWebsiteSSLPage),
 					PageSize: int32(searchWebsiteSSLPageSize),
 				}
-				websiteSSLSearchResp, err := sdkClient.WebsiteSSLSearch(websiteSSLSearchReq)
-				c.logger.Debug("sdk request '1panel.WebsiteSSLSearch'", slog.Any("request", websiteSSLSearchReq), slog.Any("response", websiteSSLSearchResp))
+				websiteSSLSearchResp, err := sdkClient.WebsiteSSLSearchWithContext(ctx, websiteSSLSearchReq)
+				c.logger.Debug("sdk request 'WebsiteSSLSearch'", slog.Any("request", websiteSSLSearchReq), slog.Any("response", websiteSSLSearchResp))
 				if err != nil {
-					return nil, false, fmt.Errorf("failed to execute sdk request '1panel.WebsiteSSLSearch': %w", err)
+					return nil, false, fmt.Errorf("failed to execute sdk request 'WebsiteSSLSearch': %w", err)
 				}
 
 				if websiteSSLSearchResp.Data == nil {
@@ -260,14 +257,15 @@ func (c *Certmgr) tryGetResultIfCertExists(ctx context.Context, certPEM, privkey
 					newPrivkeyPEM := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(privkeyPEM, "\r", ""), "\n", ""))
 					if oldCertPEM == newCertPEM && oldPrivkeyPEM == newPrivkeyPEM {
 						// 如果已存在相同证书，直接返回
-						return &certmgr.UploadResult{
+						return &UploadResult{
 							CertId:   fmt.Sprintf("%d", sslItem.ID),
 							CertName: sslItem.Description,
 						}, true, nil
 					}
 				}
 
-				if len(websiteSSLSearchResp.Data.Items) < int(websiteSSLSearchResp.Data.Total) {
+				if len(websiteSSLSearchResp.Data.Items) < searchWebsiteSSLPageSize ||
+					searchWebsiteSSLPage*searchWebsiteSSLPageSize >= int(websiteSSLSearchResp.Data.Total) {
 					break
 				}
 
@@ -287,9 +285,11 @@ const (
 	sdkVersionV2 = "v2"
 )
 
-func createSDKClient(serverUrl, apiVersion, apiKey string, skipTlsVerify bool) (any, error) {
+func createSDKClient(serverUrl, apiVersion, apiKey string, skipTlsVerify bool, nodeName string) (any, error) {
 	if apiVersion == sdkVersionV1 {
-		client, err := onepanelsdk.NewClient(serverUrl, apiKey)
+		client, err := onepanelsdk.NewClient(serverUrl,
+			onepanelsdk.WithApiKey(apiKey),
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -300,7 +300,10 @@ func createSDKClient(serverUrl, apiVersion, apiKey string, skipTlsVerify bool) (
 
 		return client, nil
 	} else if apiVersion == sdkVersionV2 {
-		client, err := onepanelsdk2.NewClient(serverUrl, apiKey)
+		client, err := onepanelsdk2.NewClient(serverUrl,
+			onepanelsdk2.WithApiKey(apiKey),
+			onepanelsdk2.WithNode(nodeName),
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -312,5 +315,5 @@ func createSDKClient(serverUrl, apiVersion, apiKey string, skipTlsVerify bool) (
 		return client, nil
 	}
 
-	return nil, fmt.Errorf("invalid 1panel api version")
+	return nil, fmt.Errorf("1panel: invalid api version")
 }

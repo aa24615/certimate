@@ -13,7 +13,7 @@ import AppVersion from "@/components/AppVersion";
 import { useAntdForm, useBrowserTheme } from "@/hooks";
 
 import { authWithPassword } from "@/repository/admin";
-import { getErrMsg } from "@/utils/error";
+import { unwrapErrMsg } from "@/utils/error";
 
 const Login = () => {
   const navigage = useNavigate();
@@ -41,8 +41,8 @@ const Login = () => {
   }, [browserTheme]);
 
   const formSchema = z.object({
-    username: z.email(t("login.username.errmsg.invalid")),
-    password: z.string().min(10, t("login.password.errmsg.invalid")),
+    username: z.email(),
+    password: z.string().min(10).max(256),
   });
   const formRule = createSchemaFieldRule(formSchema);
   const {
@@ -59,7 +59,7 @@ const Login = () => {
         await authWithPassword(values.username, values.password);
         await navigage("/");
       } catch (err) {
-        notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+        notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
 
         throw err;
       }
@@ -71,35 +71,34 @@ const Login = () => {
       <div className="pointer-events-none fixed min-h-screen w-full" style={bgStyle}></div>
 
       <div className="flex h-screen w-full flex-col items-center justify-center">
-        <Card className="w-120 max-w-full rounded-md shadow-md max-sm:h-full max-sm:w-full max-sm:rounded-none">
+        <Card className="w-120 max-w-full rounded-md shadow-md max-sm:size-full max-sm:rounded-none">
           <div className="px-4 py-8">
             <div className="mb-12 flex items-center justify-center">
               <img src="/logo.svg" className="w-16" />
             </div>
 
             <Form {...formProps} form={formInst} disabled={formPending} layout="vertical" validateTrigger="onBlur">
-              <Form.Item name="username" label={t("login.username.label")} rules={[formRule]}>
-                <Input
-                  addonBefore={<IconMail size="1.25em" />}
-                  autoComplete="new-password"
-                  autoFocus
-                  placeholder={t("login.username.placeholder")}
-                  size="large"
-                />
+              <Form.Item name="username" label={t("login.form.username.label")} rules={[formRule]}>
+                <Space.Compact block>
+                  <Space.Addon>
+                    <IconMail size="1.25em" />
+                  </Space.Addon>
+                  <Input autoComplete="new-password" autoFocus placeholder={t("login.form.username.placeholder")} size="large" />
+                </Space.Compact>
               </Form.Item>
 
-              <Form.Item name="password" label={t("login.password.label")} rules={[formRule]}>
-                <Input.Password
-                  addonBefore={<IconLock size="1.25em" />}
-                  autoComplete="new-password"
-                  placeholder={t("login.password.placeholder")}
-                  size="large"
-                />
+              <Form.Item name="password" label={t("login.form.password.label")} rules={[formRule]}>
+                <Space.Compact block>
+                  <Space.Addon>
+                    <IconLock size="1.25em" />
+                  </Space.Addon>
+                  <Input.Password autoComplete="new-password" placeholder={t("login.form.password.placeholder")} size="large" />
+                </Space.Compact>
               </Form.Item>
 
               <Form.Item className="mt-8 mb-0">
-                <Button block type="primary" htmlType="submit" icon={<IconArrowRight size="1.25em" />} iconPosition="end" loading={formPending} size="large">
-                  {t("login.submit")}
+                <Button block type="primary" htmlType="submit" icon={<IconArrowRight size="1.25em" />} iconPlacement="end" loading={formPending} size="large">
+                  {t("login.form.submit.button")}
                 </Button>
               </Form.Item>
             </Form>
@@ -114,7 +113,7 @@ const Login = () => {
             <div className="mt-12">
               <div className="block max-sm:hidden">
                 <div className="flex items-center justify-center">
-                  <Space align="center" split={<Divider type="vertical" />} size={4}>
+                  <Space align="center" separator={<Divider orientation="vertical" />} size={4}>
                     <AppLocale.LinkButton />
                     <AppTheme.LinkButton />
                     <AppDocument.LinkButton />
@@ -124,14 +123,14 @@ const Login = () => {
               </div>
               <div className="hidden max-sm:block">
                 <div className="flex items-center justify-center">
-                  <Space align="center" split={<Divider type="vertical" />} size={4}>
+                  <Space align="center" separator={<Divider orientation="vertical" />} size={4}>
                     <AppLocale.LinkButton />
                     <AppTheme.LinkButton />
                     <AppDocument.LinkButton />
                   </Space>
                 </div>
                 <div className="mt-6 flex items-center justify-center">
-                  <Space align="center" split={<Divider type="vertical" />} size={4}>
+                  <Space align="center" separator={<Divider orientation="vertical" />} size={4}>
                     <AppVersion.LinkButton />
                   </Space>
                 </div>

@@ -1,21 +1,25 @@
 import { getI18n, useTranslation } from "react-i18next";
-import { IconChevronDown } from "@tabler/icons-react";
-import { Button, Dropdown, Form, Input, Select, Switch } from "antd";
+import { IconBulb, IconChevronDown, IconDice6 } from "@tabler/icons-react";
+import { Button, Divider, Form, Input, Popover, Select, Space, Switch, Tooltip } from "antd";
 import { createSchemaFieldRule } from "antd-zod";
 import { z } from "zod";
 
-import CodeInput from "@/components/CodeInput";
+import CodeTextInput from "@/components/CodeTextInput";
+import PresetScriptTemplatesPopselect from "@/components/preset/PresetScriptTemplatesPopselect";
 import Show from "@/components/Show";
 import { CERTIFICATE_FORMATS } from "@/domain/certificate";
 
 import { useFormNestedFieldsContext } from "./_context";
-import { initPresetScript as _initPresetScript } from "./BizDeployNodeConfigFieldsProviderLocal";
+import {
+  initPresetScript as _initPresetScript,
+  useSharedFormFieldsAndHandlers as _useSharedFormFieldsAndHandlers,
+} from "./BizDeployNodeConfigFieldsProviderLocal";
 
 const FORMAT_PEM = CERTIFICATE_FORMATS.PEM;
 const FORMAT_PFX = CERTIFICATE_FORMATS.PFX;
 const FORMAT_JKS = CERTIFICATE_FORMATS.JKS;
 
-const initPresetScript = (
+export const initPresetScript = (
   key: Parameters<typeof _initPresetScript>[0] | "sh_replace_synologydsm_ssl" | "sh_replace_fnos_ssl" | "sh_replace_qnap_ssl",
   params?: Parameters<typeof _initPresetScript>[1]
 ) => {
@@ -26,9 +30,9 @@ const initPresetScript = (
 # 脚本参考 https://github.com/catchdave/ssl-certs/blob/main/replace_synology_ssl_certs.sh
 
 # 请将以下变量替换为实际值
-$tmpFullchainPath = "${params?.certPath || "<your-fullchain-cert-path>"}" # 证书文件路径（与表单中保持一致）
-$tmpCertPath = "${params?.certPathForServerOnly || "<your-server-cert-path>"}" # 服务器证书文件路径（与表单中保持一致）
-$tmpKeyPath = "${params?.keyPath || "<your-key-path>"}" # 私钥文件路径（与表单中保持一致）
+$tmpFullchainPath = "\${CERTIMATE_DEPLOYER_CMDVAR_CERTIFICATE_PATH}" # 证书文件路径（与表单中保持一致）
+$tmpCertPath = "\${CERTIMATE_DEPLOYER_CMDVAR_CERTIFICATE_SERVER_PATH}" # 服务器证书文件路径（与表单中保持一致）
+$tmpKeyPath = "\${CERTIMATE_DEPLOYER_CMDVAR_PRIVATEKEY_PATH}" # 私钥文件路径（与表单中保持一致）
 
 DEBUG=1
 error_exit() { echo "[ERROR] $1"; exit 1; }
@@ -105,9 +109,9 @@ info "Completed"
 
 # 请将以下变量替换为实际值
 # 飞牛证书实际存放路径请在 \`/usr/trim/etc/network_cert_all.conf\` 中查看，注意不要修改文件名
-$tmpFullchainPath = "${params?.certPath || "<your-fullchain-cert-path>"}" # 证书文件路径（与表单中保持一致）
-$tmpCertPath = "${params?.certPathForServerOnly || "<your-server-cert-path>"}" # 服务器证书文件路径（与表单中保持一致）
-$tmpKeyPath = "${params?.keyPath || "<your-key-path>"}" # 私钥文件路径（与表单中保持一致）
+$tmpFullchainPath = "\${CERTIMATE_DEPLOYER_CMDVAR_CERTIFICATE_PATH}" # 证书文件路径（与表单中保持一致）
+$tmpCertPath = "\${CERTIMATE_DEPLOYER_CMDVAR_CERTIFICATE_SERVER_PATH}" # 服务器证书文件路径（与表单中保持一致）
+$tmpKeyPath = "\${CERTIMATE_DEPLOYER_CMDVAR_PRIVATEKEY_PATH}" # 私钥文件路径（与表单中保持一致）
 $fnFullchainPath = "/usr/trim/var/trim_connect/ssls/example.com/1234567890/fullchain.crt" # 飞牛证书文件路径
 $fnCertPath = "/usr/trim/var/trim_connect/ssls/example.com/1234567890/example.com.crt" # 飞牛服务器证书文件路径
 $fnKeyPath = "/usr/trim/var/trim_connect/ssls/example.com/1234567890/example.com.key" # 飞牛私钥文件路径
@@ -139,8 +143,8 @@ systemctl restart trim_nginx.service
 # 注意仅支持替换证书，需本身已开启过一次 HTTPS
 
 # 请将以下变量替换为实际值
-$tmpFullchainPath = "${params?.certPath || "<your-fullchain-cert-path>"}" # 证书文件路径（与表单中保持一致）
-$tmpKeyPath = "${params?.keyPath || "<your-key-path>"}" # 私钥文件路径（与表单中保持一致）
+$tmpFullchainPath = "\${CERTIMATE_DEPLOYER_CMDVAR_CERTIFICATE_PATH}"}" # 证书文件路径（与表单中保持一致）
+$tmpKeyPath = "\${CERTIMATE_DEPLOYER_CMDVAR_PRIVATEKEY_PATH}" # 私钥文件路径（与表单中保持一致）
 
 # 复制文件
 cp -rf "$tmpFullchainPath" /etc/stunnel/backup.cert
@@ -171,38 +175,14 @@ const BizDeployNodeConfigFieldsProviderSSH = () => {
   const formInst = Form.useFormInstance();
   const initialValues = getInitialValues();
 
-  const fieldFormat = Form.useWatch([parentNamePath, "format"], formInst);
-  const fieldCertPath = Form.useWatch([parentNamePath, "certPath"], formInst);
-
-  const handleFormatSelect = (value: string) => {
-    if (fieldFormat === value) return;
-
-    switch (value) {
-      case FORMAT_PEM:
-        {
-          if (/(.pfx|.jks)$/.test(fieldCertPath)) {
-            formInst.setFieldValue([parentNamePath, "certPath"], fieldCertPath.replace(/(.pfx|.jks)$/, ".crt"));
-          }
-        }
-        break;
-
-      case FORMAT_PFX:
-        {
-          if (/(.crt|.jks)$/.test(fieldCertPath)) {
-            formInst.setFieldValue([parentNamePath, "certPath"], fieldCertPath.replace(/(.crt|.jks)$/, ".pfx"));
-          }
-        }
-        break;
-
-      case FORMAT_JKS:
-        {
-          if (/(.crt|.pfx)$/.test(fieldCertPath)) {
-            formInst.setFieldValue([parentNamePath, "certPath"], fieldCertPath.replace(/(.crt|.pfx)$/, ".jks"));
-          }
-        }
-        break;
-    }
-  };
+  const {
+    fieldFormat: fieldFileFormat,
+    handleChangeFormat: handleFileFormatSelect,
+    handleRandomPfxPassword: handleRandomPfxPasswordClick,
+    handleRandomJksAlias: handleRandomJksAliasClick,
+    handleRandomJksKeypass: handleRandomJksKeypassClick,
+    handleRandomJksStorepass: handleRandomJksStorepassClick,
+  } = _useSharedFormFieldsAndHandlers(formInst, {});
 
   const handlePresetPreScriptClick = (key: string) => {
     switch (key) {
@@ -210,8 +190,8 @@ const BizDeployNodeConfigFieldsProviderSSH = () => {
       case "ps_backup_files":
         {
           const presetScriptParams = {
-            certPath: formInst.getFieldValue([parentNamePath, "certPath"]),
-            keyPath: formInst.getFieldValue([parentNamePath, "keyPath"]),
+            certPath: formInst.getFieldValue([parentNamePath, "filePathForCrt"]),
+            keyPath: formInst.getFieldValue([parentNamePath, "filePathForKey"]),
           };
           formInst.setFieldValue([parentNamePath, "preCommand"], initPresetScript(key, presetScriptParams));
         }
@@ -232,10 +212,10 @@ const BizDeployNodeConfigFieldsProviderSSH = () => {
       case "sh_replace_qnap_ssl":
         {
           const presetScriptParams = {
-            certPath: formInst.getFieldValue([parentNamePath, "certPath"]),
-            certPathForServerOnly: formInst.getFieldValue([parentNamePath, "certPathForServerOnly"]),
-            certPathForIntermediaOnly: formInst.getFieldValue([parentNamePath, "certPathForIntermediaOnly"]),
-            keyPath: formInst.getFieldValue([parentNamePath, "keyPath"]),
+            certPath: formInst.getFieldValue([parentNamePath, "filePathForCrt"]),
+            certPathForServerOnly: formInst.getFieldValue([parentNamePath, "filePathForCrtOnlyServer"]),
+            certPathForIntermediaOnly: formInst.getFieldValue([parentNamePath, "filePathForCrtOnlyIntermedia"]),
+            keyPath: formInst.getFieldValue([parentNamePath, "filePathForKey"]),
           };
           formInst.setFieldValue([parentNamePath, "postCommand"], initPresetScript(key, presetScriptParams));
         }
@@ -246,7 +226,7 @@ const BizDeployNodeConfigFieldsProviderSSH = () => {
       case "ps_binding_rdp":
         {
           const presetScriptParams = {
-            certPath: formInst.getFieldValue([parentNamePath, "certPath"]),
+            certPath: formInst.getFieldValue([parentNamePath, "filePathForCrt"]),
             pfxPassword: formInst.getFieldValue([parentNamePath, "pfxPassword"]),
           };
           formInst.setFieldValue([parentNamePath, "postCommand"], initPresetScript(key, presetScriptParams));
@@ -258,130 +238,179 @@ const BizDeployNodeConfigFieldsProviderSSH = () => {
   return (
     <>
       <Form.Item
-        name={[parentNamePath, "format"]}
-        initialValue={initialValues.format}
-        label={t("workflow_node.deploy.form.ssh_format.label")}
+        name={[parentNamePath, "useSCP"]}
+        initialValue={initialValues.useSCP}
+        label={t("workflow_node.deploy.form.ssh_use_scp.label")}
+        rules={[formRule]}
+        tooltip={<span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.ssh_use_scp.tooltip") }}></span>}
+      >
+        <Switch />
+      </Form.Item>
+
+      <Form.Item
+        name={[parentNamePath, "fileFormat"]}
+        initialValue={initialValues.fileFormat}
+        label={t("workflow_node.deploy.form.shared_file_format.label")}
         rules={[formRule]}
       >
         <Select
           options={[FORMAT_PEM, FORMAT_PFX, FORMAT_JKS].map((s) => ({
-            key: s,
-            label: t(`workflow_node.deploy.form.ssh_format.option.${s.toLowerCase()}.label`),
+            label: t(`workflow_node.deploy.form.shared_file_format.option.${s.toLowerCase()}.label`),
             value: s,
           }))}
-          placeholder={t("workflow_node.deploy.form.ssh_format.placeholder")}
-          onSelect={handleFormatSelect}
+          placeholder={t("workflow_node.deploy.form.shared_file_format.placeholder")}
+          onSelect={handleFileFormatSelect}
         />
       </Form.Item>
 
-      <Show when={fieldFormat === FORMAT_PEM}>
+      <Show when={fieldFileFormat === FORMAT_PEM}>
         <Form.Item
-          name={[parentNamePath, "keyPath"]}
-          initialValue={initialValues.keyPath}
-          label={t("workflow_node.deploy.form.ssh_key_path.label")}
-          extra={t("workflow_node.deploy.form.ssh_key_path.help")}
+          name={[parentNamePath, "filePathForKey"]}
+          initialValue={initialValues.filePathForKey}
+          label={t("workflow_node.deploy.form.shared_file_path_for_key.label")}
+          extra={t("workflow_node.deploy.form.shared_file_path_for_key.help")}
           rules={[formRule]}
         >
-          <Input placeholder={t("workflow_node.deploy.form.ssh_key_path.placeholder")} />
+          <Input placeholder={t("workflow_node.deploy.form.shared_file_path_for_key.placeholder")} />
         </Form.Item>
       </Show>
 
       <Form.Item
-        name={[parentNamePath, "certPath"]}
-        initialValue={initialValues.certPath}
-        label={t(`workflow_node.deploy.form.ssh_${fieldFormat === FORMAT_PEM ? "fullchaincert" : "cert"}_path.label`)}
-        extra={t("workflow_node.deploy.form.ssh_cert_path.help")}
+        name={[parentNamePath, "filePathForCrt"]}
+        initialValue={initialValues.filePathForCrt}
+        label={t(`workflow_node.deploy.form.shared_file_path_for_crt.label`)}
+        extra={t("workflow_node.deploy.form.shared_file_path_for_crt.help")}
         rules={[formRule]}
       >
-        <Input placeholder={t(`workflow_node.deploy.form.ssh_${fieldFormat === FORMAT_PEM ? "fullchaincert" : "cert"}_path.placeholder`)} />
+        <Input placeholder={t(`workflow_node.deploy.form.shared_file_path_for_crt.placeholder`)} />
       </Form.Item>
 
-      <Show when={fieldFormat === FORMAT_PEM}>
+      <Show when={fieldFileFormat === FORMAT_PEM}>
         <Form.Item
-          name={[parentNamePath, "certPathForServerOnly"]}
-          initialValue={initialValues.certPathForServerOnly}
-          label={t("workflow_node.deploy.form.ssh_servercert_path.label")}
-          extra={t("workflow_node.deploy.form.ssh_servercert_path.help")}
+          name={[parentNamePath, "filePathForCrtOnlyServer"]}
+          initialValue={initialValues.filePathForCrtOnlyServer}
+          label={t("workflow_node.deploy.form.shared_file_path_for_servercrt.label")}
+          extra={t("workflow_node.deploy.form.shared_file_path_for_servercrt.help")}
           rules={[formRule]}
         >
-          <Input allowClear placeholder={t("workflow_node.deploy.form.ssh_servercert_path.placeholder")} />
+          <Input allowClear placeholder={t("workflow_node.deploy.form.shared_file_path_for_servercrt.placeholder")} />
         </Form.Item>
 
         <Form.Item
-          name={[parentNamePath, "certPathForIntermediaOnly"]}
-          initialValue={initialValues.certPathForIntermediaOnly}
-          label={t("workflow_node.deploy.form.ssh_intermediacert_path.label")}
-          extra={t("workflow_node.deploy.form.ssh_intermediacert_path.help")}
+          name={[parentNamePath, "filePathForCrtOnlyIntermedia"]}
+          initialValue={initialValues.filePathForCrtOnlyIntermedia}
+          label={t("workflow_node.deploy.form.shared_file_path_for_intermediacrt.label")}
+          extra={t("workflow_node.deploy.form.shared_file_path_for_intermediacrt.help")}
           rules={[formRule]}
         >
-          <Input allowClear placeholder={t("workflow_node.deploy.form.ssh_intermediacert_path.placeholder")} />
-        </Form.Item>
-      </Show>
-
-      <Show when={fieldFormat === FORMAT_PFX}>
-        <Form.Item
-          name={[parentNamePath, "pfxPassword"]}
-          initialValue={initialValues.pfxPassword}
-          label={t("workflow_node.deploy.form.ssh_pfx_password.label")}
-          rules={[formRule]}
-          tooltip={<span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.ssh_pfx_password.tooltip") }}></span>}
-        >
-          <Input placeholder={t("workflow_node.deploy.form.ssh_pfx_password.placeholder")} />
+          <Input allowClear placeholder={t("workflow_node.deploy.form.shared_file_path_for_intermediacrt.placeholder")} />
         </Form.Item>
       </Show>
 
-      <Show when={fieldFormat === FORMAT_JKS}>
-        <Form.Item
-          name={[parentNamePath, "jksAlias"]}
-          initialValue={initialValues.jksAlias}
-          label={t("workflow_node.deploy.form.ssh_jks_alias.label")}
-          rules={[formRule]}
-          tooltip={<span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.ssh_jks_alias.tooltip") }}></span>}
-        >
-          <Input placeholder={t("workflow_node.deploy.form.ssh_jks_alias.placeholder")} />
+      <Show when={fieldFileFormat === FORMAT_PFX}>
+        <Form.Item label={t("workflow_node.deploy.form.shared_pfx_password.label")}>
+          <Space.Compact className="w-full">
+            <Form.Item name={[parentNamePath, "pfxPassword"]} initialValue={initialValues.pfxPassword} rules={[formRule]} noStyle>
+              <Input placeholder={t("workflow_node.deploy.form.shared_pfx_password.placeholder")} />
+            </Form.Item>
+            <Tooltip title={t("common.text.random_roll")}>
+              <Button className="px-2" onClick={handleRandomPfxPasswordClick}>
+                <IconDice6 size="1.25em" />
+              </Button>
+            </Tooltip>
+          </Space.Compact>
         </Form.Item>
 
         <Form.Item
-          name={[parentNamePath, "jksKeypass"]}
-          initialValue={initialValues.jksKeypass}
-          label={t("workflow_node.deploy.form.ssh_jks_keypass.label")}
+          name={[parentNamePath, "pfxEncoder"]}
+          initialValue={initialValues.pfxEncoder}
+          label={t("workflow_node.deploy.form.shared_pfx_encoder.label")}
           rules={[formRule]}
-          tooltip={<span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.ssh_jks_keypass.tooltip") }}></span>}
         >
-          <Input placeholder={t("workflow_node.deploy.form.ssh_jks_keypass.placeholder")} />
+          <Select
+            options={["LegacyRC2", "LegacyDES", "Modern2023", "Modern2026"].map((s) => ({
+              label: t(`workflow_node.deploy.form.shared_pfx_encoder.option.${s.toLowerCase()}.label`),
+              value: s,
+            }))}
+            placeholder={t("workflow_node.deploy.form.shared_pfx_encoder.placeholder")}
+          />
+        </Form.Item>
+      </Show>
+
+      <Show when={fieldFileFormat === FORMAT_JKS}>
+        <Form.Item
+          label={t("workflow_node.deploy.form.shared_jks_alias.label")}
+          tooltip={<span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.shared_jks_alias.tooltip") }}></span>}
+        >
+          <Space.Compact className="w-full">
+            <Form.Item name={[parentNamePath, "jksAlias"]} initialValue={initialValues.jksAlias} rules={[formRule]} noStyle>
+              <Input placeholder={t("workflow_node.deploy.form.shared_jks_alias.placeholder")} />
+            </Form.Item>
+            <Tooltip title={t("common.text.random_roll")}>
+              <Button className="px-2" onClick={handleRandomJksAliasClick}>
+                <IconDice6 size="1.25em" />
+              </Button>
+            </Tooltip>
+          </Space.Compact>
         </Form.Item>
 
         <Form.Item
-          name={[parentNamePath, "jksStorepass"]}
-          initialValue={initialValues.jksStorepass}
-          label={t("workflow_node.deploy.form.ssh_jks_storepass.label")}
-          rules={[formRule]}
-          tooltip={<span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.ssh_jks_storepass.tooltip") }}></span>}
+          label={t("workflow_node.deploy.form.shared_jks_keypass.label")}
+          tooltip={<span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.shared_jks_keypass.tooltip") }}></span>}
         >
-          <Input placeholder={t("workflow_node.deploy.form.ssh_jks_storepass.placeholder")} />
+          <Space.Compact className="w-full">
+            <Form.Item name={[parentNamePath, "jksKeypass"]} initialValue={initialValues.jksKeypass} rules={[formRule]} noStyle>
+              <Input placeholder={t("workflow_node.deploy.form.shared_jks_keypass.placeholder")} />
+            </Form.Item>
+            <Tooltip title={t("common.text.random_roll")}>
+              <Button className="px-2" onClick={handleRandomJksKeypassClick}>
+                <IconDice6 size="1.25em" />
+              </Button>
+            </Tooltip>
+          </Space.Compact>
+        </Form.Item>
+
+        <Form.Item
+          label={t("workflow_node.deploy.form.shared_jks_storepass.label")}
+          tooltip={<span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.shared_jks_storepass.tooltip") }}></span>}
+        >
+          <Space.Compact className="w-full">
+            <Form.Item name={[parentNamePath, "jksStorepass"]} initialValue={initialValues.jksStorepass} rules={[formRule]} noStyle>
+              <Input placeholder={t("workflow_node.deploy.form.shared_jks_storepass.placeholder")} />
+            </Form.Item>
+            <Tooltip title={t("common.text.random_roll")}>
+              <Button className="px-2" onClick={handleRandomJksStorepassClick}>
+                <IconDice6 size="1.25em" />
+              </Button>
+            </Tooltip>
+          </Space.Compact>
         </Form.Item>
       </Show>
 
       <Form.Item label={t("workflow_node.deploy.form.ssh_pre_command.label")}>
-        <div className="absolute -top-[6px] right-0 -translate-y-full">
-          <Dropdown
-            menu={{
-              items: ["sh_backup_files", "ps_backup_files"].map((key) => ({
-                key,
-                label: t(`workflow_node.deploy.form.ssh_preset_scripts.option.${key}.label`),
-                onClick: () => handlePresetPreScriptClick(key),
-              })),
-            }}
+        <div className="absolute -top-1.5 right-0 -translate-y-full">
+          <PresetScriptTemplatesPopselect
+            options={["sh_backup_files", "ps_backup_files"].map((key) => ({
+              key,
+              label: t(`workflow_node.deploy.form.ssh_preset_scripts.${key}`),
+            }))}
             trigger={["click"]}
+            onSelect={(key, template) => {
+              if (template) {
+                formInst.setFieldValue([parentNamePath, "preCommand"], template.command);
+              } else {
+                handlePresetPreScriptClick(key);
+              }
+            }}
           >
             <Button size="small" type="link">
-              {t("workflow_node.deploy.form.ssh_preset_scripts.button")}
+              {t("preset.dropdown.script.button")}
               <IconChevronDown size="1.25em" />
             </Button>
-          </Dropdown>
+          </PresetScriptTemplatesPopselect>
         </div>
         <Form.Item name={[parentNamePath, "preCommand"]} initialValue={initialValues.preCommand} noStyle rules={[formRule]}>
-          <CodeInput
+          <CodeTextInput
             height="auto"
             minHeight="64px"
             maxHeight="256px"
@@ -392,10 +421,15 @@ const BizDeployNodeConfigFieldsProviderSSH = () => {
       </Form.Item>
 
       <Form.Item label={t("workflow_node.deploy.form.ssh_post_command.label")}>
-        <div className="absolute -top-[6px] right-0 -translate-y-full">
-          <Dropdown
-            menu={{
-              items: [
+        <div className="absolute -top-1.5 right-0 -translate-y-full">
+          <Space align="center" separator={<Divider orientation="vertical" />} size={0}>
+            <Popover content={<div dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.shared_script_command.vartips") }} />} mouseEnterDelay={1}>
+              <Button color="default" size="small" variant="link">
+                <IconBulb size="1.25em" />
+              </Button>
+            </Popover>
+            <PresetScriptTemplatesPopselect
+              options={[
                 "sh_reload_nginx",
                 "sh_replace_synologydsm_ssl",
                 "sh_replace_fnos_ssl",
@@ -405,20 +439,26 @@ const BizDeployNodeConfigFieldsProviderSSH = () => {
                 "ps_binding_rdp",
               ].map((key) => ({
                 key,
-                label: t(`workflow_node.deploy.form.ssh_preset_scripts.option.${key}.label`),
-                onClick: () => handlePresetPostScriptClick(key),
-              })),
-            }}
-            trigger={["click"]}
-          >
-            <Button size="small" type="link">
-              {t("workflow_node.deploy.form.ssh_preset_scripts.button")}
-              <IconChevronDown size="1.25em" />
-            </Button>
-          </Dropdown>
+                label: t(`workflow_node.deploy.form.ssh_preset_scripts.${key}`),
+              }))}
+              trigger={["click"]}
+              onSelect={(key, template) => {
+                if (template) {
+                  formInst.setFieldValue([parentNamePath, "postCommand"], template.command);
+                } else {
+                  handlePresetPostScriptClick(key);
+                }
+              }}
+            >
+              <Button size="small" type="link">
+                {t("preset.dropdown.script.button")}
+                <IconChevronDown size="1.25em" />
+              </Button>
+            </PresetScriptTemplatesPopselect>
+          </Space>
         </div>
         <Form.Item name={[parentNamePath, "postCommand"]} initialValue={initialValues.postCommand} noStyle rules={[formRule]}>
-          <CodeInput
+          <CodeTextInput
             height="auto"
             minHeight="64px"
             maxHeight="256px"
@@ -427,84 +467,47 @@ const BizDeployNodeConfigFieldsProviderSSH = () => {
           />
         </Form.Item>
       </Form.Item>
-
-      <Form.Item
-        name={[parentNamePath, "useSCP"]}
-        initialValue={initialValues.useSCP}
-        label={t("workflow_node.deploy.form.ssh_use_scp.label")}
-        rules={[formRule]}
-        tooltip={<span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.ssh_use_scp.tooltip") }}></span>}
-      >
-        <Switch />
-      </Form.Item>
     </>
   );
 };
 
 const getInitialValues = (): Nullish<z.infer<ReturnType<typeof getSchema>>> => {
   return {
-    format: FORMAT_PEM,
-    certPath: "/etc/ssl/certimate/cert.crt",
-    keyPath: "/etc/ssl/certimate/cert.key",
+    fileFormat: FORMAT_PEM,
+    filePathForKey: "/etc/ssl/certimate/cert.key",
+    filePathForCrt: "/etc/ssl/certimate/cert.crt",
   };
 };
 
 const getSchema = ({ i18n = getI18n() }: { i18n?: ReturnType<typeof getI18n> }) => {
-  const { t } = i18n;
+  const { t: _ } = i18n;
 
   return z
     .object({
-      format: z.literal([FORMAT_PEM, FORMAT_PFX, FORMAT_JKS], t("workflow_node.deploy.form.ssh_format.placeholder")),
-      keyPath: z
-        .string()
-        .max(256, t("common.errmsg.string_max", { max: 256 }))
-        .nullish(),
-      certPath: z
-        .string()
-        .min(1, t("workflow_node.deploy.form.ssh_cert_path.placeholder"))
-        .max(256, t("common.errmsg.string_max", { max: 256 })),
-      certPathForServerOnly: z
-        .string()
-        .max(256, t("common.errmsg.string_max", { max: 256 }))
-        .nullish(),
-      certPathForIntermediaOnly: z
-        .string()
-        .max(256, t("common.errmsg.string_max", { max: 256 }))
-        .nullish(),
+      useSCP: z.boolean().nullish(),
+      fileFormat: z.enum([FORMAT_PEM, FORMAT_PFX, FORMAT_JKS]),
+      filePathForKey: z.string().max(256).nullish(),
+      filePathForCrt: z.string().max(256).nullish(),
+      filePathForCrtOnlyServer: z.string().max(256).nullish(),
+      filePathForCrtOnlyIntermedia: z.string().max(256).nullish(),
       pfxPassword: z.string().nullish(),
+      pfxEncoder: z.string().nullish(),
       jksAlias: z.string().nullish(),
       jksKeypass: z.string().nullish(),
       jksStorepass: z.string().nullish(),
-      preCommand: z
-        .string()
-        .max(20480, t("common.errmsg.string_max", { max: 20480 }))
-        .nullish(),
-      postCommand: z
-        .string()
-        .max(20480, t("common.errmsg.string_max", { max: 20480 }))
-        .nullish(),
-      useSCP: z.boolean().nullish(),
+      preCommand: z.string().max(20480).nullish(),
+      postCommand: z.string().max(20480).nullish(),
     })
     .superRefine((values, ctx) => {
-      switch (values.format) {
-        case FORMAT_PEM:
-          {
-            if (!values.keyPath?.trim()) {
-              ctx.addIssue({
-                code: "custom",
-                message: t("workflow_node.deploy.form.ssh_key_path.placeholder"),
-                path: ["keyPath"],
-              });
-            }
-          }
-          break;
-
+      switch (values.fileFormat) {
         case FORMAT_PFX:
           {
-            if (!values.pfxPassword?.trim()) {
+            const scPfxPassword = z.string().nonempty();
+            const spPfxPassword = scPfxPassword.safeParse(values.pfxPassword);
+            if (!spPfxPassword.success) {
               ctx.addIssue({
                 code: "custom",
-                message: t("workflow_node.deploy.form.ssh_pfx_password.placeholder"),
+                message: z.treeifyError(spPfxPassword.error).errors.join(),
                 path: ["pfxPassword"],
               });
             }
@@ -513,26 +516,32 @@ const getSchema = ({ i18n = getI18n() }: { i18n?: ReturnType<typeof getI18n> }) 
 
         case FORMAT_JKS:
           {
-            if (!values.jksAlias?.trim()) {
+            const scJksAlias = z.string().nonempty();
+            const spJksAlias = scJksAlias.safeParse(values.jksAlias);
+            if (!spJksAlias.success) {
               ctx.addIssue({
                 code: "custom",
-                message: t("workflow_node.deploy.form.ssh_jks_alias.placeholder"),
+                message: z.treeifyError(spJksAlias.error).errors.join(),
                 path: ["jksAlias"],
               });
             }
 
-            if (!values.jksKeypass?.trim()) {
+            const scJksKeypass = z.string().nonempty();
+            const spJksKeypass = scJksKeypass.safeParse(values.jksKeypass);
+            if (!spJksKeypass.success) {
               ctx.addIssue({
                 code: "custom",
-                message: t("workflow_node.deploy.form.ssh_jks_keypass.placeholder"),
+                message: z.treeifyError(spJksKeypass.error).errors.join(),
                 path: ["jksKeypass"],
               });
             }
 
-            if (!values.jksStorepass?.trim()) {
+            const scJksStorepass = z.string().nonempty();
+            const spJksStorepass = scJksStorepass.safeParse(values.jksStorepass);
+            if (!spJksStorepass.success) {
               ctx.addIssue({
                 code: "custom",
-                message: t("workflow_node.deploy.form.ssh_jks_storepass.placeholder"),
+                message: z.treeifyError(spJksStorepass.error).errors.join(),
                 path: ["jksStorepass"],
               });
             }

@@ -4,7 +4,7 @@ import { createSchemaFieldRule } from "antd-zod";
 import { z } from "zod";
 
 import MultipleSplitValueInput from "@/components/MultipleSplitValueInput";
-import { validDomainName } from "@/utils/validators";
+import { isDomain } from "@/utils/validator";
 
 import { useFormNestedFieldsContext } from "./_context";
 
@@ -33,7 +33,7 @@ const BizDeployNodeConfigFieldsProviderWangsuCDN = () => {
         label={t("workflow_node.deploy.form.shared_domain_match_pattern.label")}
         extra={
           fieldDomainMatchPattern === DOMAIN_MATCH_PATTERN_EXACT ? (
-            <span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.shared_domain_match_pattern.help_wildcard") }}></span>
+            <span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.shared_domain_match_pattern.option.exact.help.wildcard") }}></span>
           ) : (
             void 0
           )
@@ -42,7 +42,6 @@ const BizDeployNodeConfigFieldsProviderWangsuCDN = () => {
       >
         <Radio.Group
           options={[DOMAIN_MATCH_PATTERN_EXACT].map((s) => ({
-            key: s,
             label: t(`workflow_node.deploy.form.shared_domain_match_pattern.option.${s}.label`),
             value: s,
           }))}
@@ -80,7 +79,7 @@ const getSchema = ({ i18n = getI18n() }: { i18n?: ReturnType<typeof getI18n> }) 
 
   return z
     .object({
-      domainMatchPattern: z.string().nonempty(t("workflow_node.deploy.form.shared_domain_match_pattern.placeholder")).default(DOMAIN_MATCH_PATTERN_EXACT),
+      domainMatchPattern: z.string().nonempty().default(DOMAIN_MATCH_PATTERN_EXACT),
       domains: z.string().nullish(),
     })
     .superRefine((values, ctx) => {
@@ -88,15 +87,15 @@ const getSchema = ({ i18n = getI18n() }: { i18n?: ReturnType<typeof getI18n> }) 
         switch (values.domainMatchPattern) {
           case DOMAIN_MATCH_PATTERN_EXACT:
             {
-              const v =
-                values.domains &&
-                String(values.domains)
-                  .split(MULTIPLE_INPUT_SEPARATOR)
-                  .every((e) => validDomainName(e, { allowWildcard: true }));
-              if (!v) {
+              const scDomains = z
+                .string()
+                .nonempty()
+                .refine((v) => v.split(MULTIPLE_INPUT_SEPARATOR).every((e) => isDomain(e, { allowWildcard: true })), t("common.errmsg.domain_invalid"));
+              const spDomains = scDomains.safeParse(values.domains);
+              if (!spDomains.success) {
                 ctx.addIssue({
                   code: "custom",
-                  message: t("common.errmsg.domain_invalid"),
+                  message: z.treeifyError(spDomains.error).errors.join(),
                   path: ["domains"],
                 });
               }

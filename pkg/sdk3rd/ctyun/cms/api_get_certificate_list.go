@@ -14,11 +14,11 @@ type GetCertificateListRequest struct {
 }
 
 type GetCertificateListResponse struct {
-	apiResponseBase
+	sdkResponseBase
 
 	ReturnObj *struct {
-		List      []*CertificateRecord `json:"list,omitempty"`
-		TotalSize int32                `json:"totalSize,omitempty"`
+		List      []*Certificate `json:"list,omitempty"`
+		TotalSize int32          `json:"totalSize,omitempty"`
 	} `json:"returnObj,omitempty"`
 }
 

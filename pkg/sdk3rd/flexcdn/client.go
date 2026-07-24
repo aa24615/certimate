@@ -1,6 +1,9 @@
+// A simple SDK client for FlexCDN.
+// API documentation: https://flexcdn.cn/docs/api/list
 package flexcdn
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -11,6 +14,8 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
+
+	"github.com/certimate-go/certimate/internal/app"
 )
 
 type Client struct {
@@ -18,46 +23,51 @@ type Client struct {
 	accessKeyId string
 	accessKey   string
 
-	accessToken    string
-	accessTokenExp time.Time
-	accessTokenMtx sync.Mutex
+	token   string
+	tokenAt time.Time
+	tokenMu sync.Mutex
 
-	client *resty.Client
+	rc *resty.Client
 }
 
-func NewClient(serverUrl, apiRole, accessKeyId, accessKey string) (*Client, error) {
+func NewClient(serverUrl string, optFns ...OptionsFunc) (*Client, error) {
+	opts := &Options{}
+	for _, fn := range optFns {
+		fn(opts)
+	}
+
 	if serverUrl == "" {
 		return nil, fmt.Errorf("sdkerr: unset serverUrl")
 	}
 	if _, err := url.Parse(serverUrl); err != nil {
 		return nil, fmt.Errorf("sdkerr: invalid serverUrl: %w", err)
 	}
-	if apiRole == "" {
+	if opts.Role == "" {
 		return nil, fmt.Errorf("sdkerr: unset apiRole")
 	}
-	if apiRole != "user" && apiRole != "admin" {
+	if opts.Role != "user" && opts.Role != "admin" {
 		return nil, fmt.Errorf("sdkerr: invalid apiRole")
 	}
-	if accessKeyId == "" {
+	if opts.AccessKeyId == "" {
 		return nil, fmt.Errorf("sdkerr: unset accessKeyId")
 	}
-	if accessKey == "" {
+	if opts.AccessKey == "" {
 		return nil, fmt.Errorf("sdkerr: unset accessKey")
 	}
 
 	client := &Client{
-		apiRole:     apiRole,
-		accessKeyId: accessKeyId,
-		accessKey:   accessKey,
+		apiRole:     opts.Role,
+		accessKeyId: opts.AccessKeyId,
+		accessKey:   opts.AccessKey,
 	}
-	client.client = resty.New().
-		SetBaseURL(strings.TrimRight(serverUrl, "/")).
+	client.rc = resty.New().
+		SetBaseURL(strings.TrimSuffix(serverUrl, "/")).
 		SetHeader("Accept", "application/json").
 		SetHeader("Content-Type", "application/json").
-		SetHeader("User-Agent", "certimate").
-		SetPreRequestHook(func(c *resty.Client, req *http.Request) error {
-			if client.accessToken != "" {
-				req.Header.Set("X-Cloud-Access-Token", client.accessToken)
+		SetHeader("User-Agent", app.AppUserAgent).
+		SetPreRequestHook(func(_ *resty.Client, req *http.Request) error {
+			if client.token != "" {
+				req.Header.Set("X-Cloud-Access-Token", client.token)
 			}
 
 			return nil
@@ -67,12 +77,12 @@ func NewClient(serverUrl, apiRole, accessKeyId, accessKey string) (*Client, erro
 }
 
 func (c *Client) SetTimeout(timeout time.Duration) *Client {
-	c.client.SetTimeout(timeout)
+	c.rc.SetTimeout(timeout)
 	return c
 }
 
 func (c *Client) SetTLSConfig(config *tls.Config) *Client {
-	c.client.SetTLSClientConfig(config)
+	c.rc.SetTLSClientConfig(config)
 	return c
 }
 
@@ -84,9 +94,12 @@ func (c *Client) newRequest(method string, path string) (*resty.Request, error) 
 		return nil, fmt.Errorf("sdkerr: unset path")
 	}
 
-	req := c.client.R()
+	req := c.rc.R()
 	req.Method = method
 	req.URL = path
+
+	// WARN:
+	//   DO NOT CALL `req.SetResult` or `req.SetError` AGAIN! USE `doRequestWithResult` INSTEAD.
 	return req, nil
 }
 
@@ -95,20 +108,17 @@ func (c *Client) doRequest(req *resty.Request) (*resty.Response, error) {
 		return nil, fmt.Errorf("sdkerr: nil request")
 	}
 
-	// WARN:
-	//   PLEASE DO NOT USE `req.SetResult` or `req.SetError` HERE! USE `doRequestWithResult` INSTEAD.
-
 	resp, err := req.Send()
 	if err != nil {
 		return resp, fmt.Errorf("sdkerr: failed to send request: %w", err)
 	} else if resp.IsError() {
-		return resp, fmt.Errorf("sdkerr: unexpected status code: %d, resp: %s", resp.StatusCode(), resp.String())
+		return resp, fmt.Errorf("sdkerr: unexpected status code: %d (resp: %s)", resp.StatusCode(), resp.String())
 	}
 
 	return resp, nil
 }
 
-func (c *Client) doRequestWithResult(req *resty.Request, res apiResponse) (*resty.Response, error) {
+func (c *Client) doRequestWithResult(req *resty.Request, res sdkResponse) (*resty.Response, error) {
 	if req == nil {
 		return nil, fmt.Errorf("sdkerr: nil request")
 	}
@@ -123,10 +133,10 @@ func (c *Client) doRequestWithResult(req *resty.Request, res apiResponse) (*rest
 
 	if len(resp.Body()) != 0 {
 		if err := json.Unmarshal(resp.Body(), &res); err != nil {
-			return resp, fmt.Errorf("sdkerr: failed to unmarshal response: %w", err)
+			return resp, fmt.Errorf("sdkerr: failed to unmarshal response: %w (resp: %s)", err, resp.String())
 		} else {
-			if tcode := res.GetCode(); tcode != 200 {
-				return resp, fmt.Errorf("sdkerr: code='%d', message='%s'", tcode, res.GetMessage())
+			if rCode := res.GetCode(); rCode != 200 {
+				return resp, fmt.Errorf("sdkerr: api error: code='%d', message='%s'", rCode, res.GetMessage())
 			}
 		}
 	}
@@ -134,10 +144,10 @@ func (c *Client) doRequestWithResult(req *resty.Request, res apiResponse) (*rest
 	return resp, nil
 }
 
-func (c *Client) ensureAccessTokenExists() error {
-	c.accessTokenMtx.Lock()
-	defer c.accessTokenMtx.Unlock()
-	if c.accessToken != "" && c.accessTokenExp.After(time.Now()) {
+func (c *Client) ensureToken(ctx context.Context) error {
+	c.tokenMu.Lock()
+	defer c.tokenMu.Unlock()
+	if c.token != "" && c.tokenAt.After(time.Now()) {
 		return nil
 	}
 
@@ -150,10 +160,11 @@ func (c *Client) ensureAccessTokenExists() error {
 			"accessKeyId": c.accessKeyId,
 			"accessKey":   c.accessKey,
 		})
+		httpreq.SetContext(ctx)
 	}
 
 	type getAPIAccessTokenResponse struct {
-		apiResponseBase
+		sdkResponseBase
 		Data *struct {
 			Token     string `json:"token"`
 			ExpiresAt int64  `json:"expiresAt"`
@@ -163,11 +174,20 @@ func (c *Client) ensureAccessTokenExists() error {
 	result := &getAPIAccessTokenResponse{}
 	if _, err := c.doRequestWithResult(httpreq, result); err != nil {
 		return err
-	} else if code := result.GetCode(); code != 200 {
-		return fmt.Errorf("sdkerr: failed to get flexcdn access token: code='%d', message='%s'", code, result.GetMessage())
+	} else if rCode := result.GetCode(); rCode != 200 {
+		return fmt.Errorf("sdkerr: auth error: code='%d', message='%s'", rCode, result.GetMessage())
 	} else {
-		c.accessToken = result.Data.Token
-		c.accessTokenExp = time.Unix(result.Data.ExpiresAt, 0)
+		if result.Data == nil || result.Data.Token == "" {
+			return fmt.Errorf("sdkerr: auth error: received empty token")
+		}
+
+		tokenAt := time.Unix(result.Data.ExpiresAt, 0)
+		if tokenAt.IsZero() {
+			return fmt.Errorf("sdkerr: auth error: received invalid token expiration")
+		}
+
+		c.token = result.Data.Token
+		c.tokenAt = tokenAt
 	}
 
 	return nil

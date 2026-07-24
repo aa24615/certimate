@@ -1,12 +1,12 @@
 import { CopyToClipboard } from "react-copy-to-clipboard";
 import { useTranslation } from "react-i18next";
-import { IconChevronDown, IconClipboard, IconThumbUp } from "@tabler/icons-react";
-import { App, Button, Dropdown, Form, Input, Tag, Tooltip } from "antd";
+import { IconClipboard, IconDownload } from "@tabler/icons-react";
+import { App, Button, Form, Input, Tag, Tooltip } from "antd";
 import dayjs from "dayjs";
-import { saveAs } from "file-saver";
 
-import { archive as archiveCertificate } from "@/api/certificates";
-import { CERTIFICATE_FORMATS, type CertificateFormatType, type CertificateModel } from "@/domain/certificate";
+import { type CertificateModel } from "@/domain/certificate";
+
+import CertificateDownloadModal from "./CertificateDownloadModal";
 
 export interface CertificateDetailProps {
   className?: string;
@@ -19,28 +19,23 @@ const CertificateDetail = ({ data, ...props }: CertificateDetailProps) => {
 
   const { message } = App.useApp();
 
-  const handleDownloadClick = async (format: CertificateFormatType) => {
-    try {
-      const res = await archiveCertificate(data.id, format);
-      const bstr = atob(res.data.fileBytes);
-      const u8arr = Uint8Array.from(bstr, (ch) => ch.charCodeAt(0));
-      const blob = new Blob([u8arr], { type: "application/zip" });
-      saveAs(blob, `${data.id}-${data.subjectAltNames}.zip`);
-    } catch (err) {
-      console.error(err);
-      message.warning(t("common.text.operation_failed"));
-    }
-  };
-
   return (
     <div {...props}>
       <Form layout="vertical">
-        <Form.Item label={t("certificate.props.subject_alt_names")}>
-          <Input value={data.subjectAltNames} variant="filled" placeholder="" />
+        <Form.Item label={t("certificate.props.subject_name")}>
+          <Input value={data.subjectName} variant="filled" placeholder="" />
         </Form.Item>
 
-        <Form.Item label={t("certificate.props.issuer")}>
-          <Input value={data.issuerOrg} variant="filled" placeholder="" />
+        <Form.Item label={t("certificate.props.subject_alt_names")}>
+          <Input value={data.subjectAltNames.split(";").join("; ")} variant="filled" placeholder="" />
+        </Form.Item>
+
+        <Form.Item label={t("certificate.props.issuer_name")}>
+          <Input value={`${data.issuerName}`} variant="filled" placeholder="" />
+        </Form.Item>
+
+        <Form.Item label={t("certificate.props.issuer_org")}>
+          <Input value={`${data.issuerOrg}`} variant="filled" placeholder="" />
         </Form.Item>
 
         <Form.Item label={t("certificate.props.validity")}>
@@ -48,7 +43,7 @@ const CertificateDetail = ({ data, ...props }: CertificateDetailProps) => {
             value={`${dayjs(data.validityNotBefore).format("YYYY-MM-DD HH:mm:ss")} ~ ${dayjs(data.validityNotAfter).format("YYYY-MM-DD HH:mm:ss")}`}
             variant="filled"
             placeholder=""
-            addonAfter={data.isRevoked ? <Tag color="error">{t("certificate.props.revoked")}</Tag> : <></>}
+            suffix={data.isRevoked ? <Tag color="error">{t("certificate.props.revoked")}</Tag> : <></>}
           />
         </Form.Item>
 
@@ -61,7 +56,7 @@ const CertificateDetail = ({ data, ...props }: CertificateDetailProps) => {
         </Form.Item>
 
         <Form.Item label={t("certificate.props.certificate")}>
-          <div className="absolute -top-[6px] right-0 -translate-y-full">
+          <div className="absolute -top-1.5 right-0 -translate-y-full">
             <Tooltip title={t("common.button.copy")}>
               <CopyToClipboard
                 text={data.certificate}
@@ -77,7 +72,7 @@ const CertificateDetail = ({ data, ...props }: CertificateDetailProps) => {
         </Form.Item>
 
         <Form.Item label={t("certificate.props.private_key")}>
-          <div className="absolute -top-[6px] right-0 -translate-y-full">
+          <div className="absolute -top-1.5 right-0 -translate-y-full">
             <Tooltip title={t("common.button.copy")}>
               <CopyToClipboard
                 text={data.privateKey}
@@ -94,32 +89,14 @@ const CertificateDetail = ({ data, ...props }: CertificateDetailProps) => {
       </Form>
 
       <div className="flex items-center justify-end">
-        <Dropdown
-          menu={{
-            items: [
-              {
-                key: "PEM",
-                label: "PEM",
-                extra: <IconThumbUp size="1.25em" />,
-                onClick: () => handleDownloadClick(CERTIFICATE_FORMATS.PEM),
-              },
-              {
-                key: "PFX",
-                label: "PFX",
-                onClick: () => handleDownloadClick(CERTIFICATE_FORMATS.PFX),
-              },
-              {
-                key: "JKS",
-                label: "JKS",
-                onClick: () => handleDownloadClick(CERTIFICATE_FORMATS.JKS),
-              },
-            ],
-          }}
-        >
-          <Button icon={<IconChevronDown size="1.25em" />} iconPosition="end" type="primary">
-            {t("common.button.download")}
-          </Button>
-        </Dropdown>
+        <CertificateDownloadModal
+          data={data}
+          trigger={
+            <Button icon={<IconDownload size="1.25em" />} type="primary">
+              {t("common.button.download")}
+            </Button>
+          }
+        />
       </div>
     </div>
   );

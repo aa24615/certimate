@@ -66,7 +66,7 @@ const BranchBlockNodeConfigForm = ({ node, ...props }: BranchBlockNodeConfigForm
     <NodeFormContextProvider value={{ node }}>
       <Form {...formProps} clearOnDestroy={true} form={formInst} layout="vertical" preserve={false} scrollToFirstError>
         <div id="parameters" data-anchor="parameters">
-          <Form.Item name="expression" label={t("workflow_node.branch_block.form.expression.label")} rules={[formRule]}>
+          <Form.Item name="expression" label={t("workflow_node.branch_block.form.expression.label")} rules={[formRule]} validateTrigger={false}>
             <BranchBlockNodeConfigExprInputBox ref={exprInputBoxRef} />
           </Form.Item>
         </div>
@@ -134,7 +134,10 @@ const getSchema = ({ i18n = getI18n() }: { i18n?: ReturnType<typeof getI18n> }) 
     expression: z
       .any()
       .nullish()
-      .refine((v) => v == null || exprSchema.safeParse(v).success, t("workflow_node.branch_block.form.expression.errmsg.invalid")),
+      .refine((v) => {
+        if (!v) return true;
+        return exprSchema.safeParse(v).success;
+      }, t("workflow_node.branch_block.form.expression.errmsg.invalid")),
   });
 };
 

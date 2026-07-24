@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { useAntdForm } from "@/hooks";
 import { authWithPassword, getAuthStore, save as saveAdmin } from "@/repository/admin";
-import { getErrMsg } from "@/utils/error";
+import { unwrapErrMsg } from "@/utils/error";
 
 const SettingsAccount = () => {
   const { t } = useTranslation();
@@ -38,7 +38,7 @@ const SettingsAccountUsername = ({ className, style }: { className?: string; sty
   const { message, notification } = App.useApp();
 
   const formSchema = z.object({
-    username: z.email(t("common.errmsg.email_invalid")).max(256, t("common.errmsg.string_max", { max: 256 })),
+    username: z.email(),
   });
   const formRule = createSchemaFieldRule(formSchema);
   const {
@@ -60,7 +60,7 @@ const SettingsAccountUsername = ({ className, style }: { className?: string; sty
           navigate("/login");
         }, 500);
       } catch (err) {
-        notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+        notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
 
         throw err;
       }
@@ -127,19 +127,16 @@ const SettingsAccountPassword = ({ className, style }: { className?: string; sty
 
   const { message, notification } = App.useApp();
 
-  const formSchema = z.object({
-    oldPassword: z
-      .string()
-      .min(10, t("settings.account.password.form.email.password.errmsg.invalid"))
-      .max(256, t("common.errmsg.string_max", { max: 256 })),
-    newPassword: z
-      .string()
-      .min(10, t("settings.account.password.form.email.password.errmsg.invalid"))
-      .max(256, t("common.errmsg.string_max", { max: 256 })),
-    confirmPassword: z.string().refine((v) => v === formInst.getFieldValue("newPassword"), {
+  const formSchema = z
+    .object({
+      oldPassword: z.string().min(10).max(256),
+      newPassword: z.string().min(10).max(256),
+      confirmPassword: z.string().min(10).max(256),
+    })
+    .refine((values) => values.newPassword === values.confirmPassword, {
       error: t("settings.account.password.form.email.password.errmsg.not_matched"),
-    }),
-  });
+      path: ["confirmPassword"],
+    });
   const formRule = createSchemaFieldRule(formSchema);
   const {
     form: formInst,
@@ -163,7 +160,7 @@ const SettingsAccountPassword = ({ className, style }: { className?: string; sty
           navigate("/login");
         }, 500);
       } catch (err) {
-        notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+        notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
 
         throw err;
       }

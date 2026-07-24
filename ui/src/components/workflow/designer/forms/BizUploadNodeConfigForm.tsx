@@ -5,13 +5,12 @@ import { type AnchorProps, Form, type FormInstance, Input, Radio } from "antd";
 import { createSchemaFieldRule } from "antd-zod";
 import { z } from "zod";
 
-import { validateCertificate, validatePrivateKey } from "@/api/certificates";
+import FileTextInput from "@/components/FileTextInput";
 import Show from "@/components/Show";
-import TextFileInput from "@/components/TextFileInput";
 import Tips from "@/components/Tips";
 import { type WorkflowNodeConfigForBizUpload, defaultNodeConfigForBizUpload } from "@/domain/workflow";
 import { useAntdForm } from "@/hooks";
-import { getErrMsg } from "@/utils/error";
+import { getCertificateSubjectAltNames as getX509SubjectAltNames, validatePEMCertificate, validatePEMPrivateKey } from "@/utils/x509";
 
 import { NodeFormContextProvider } from "./_context";
 import { NodeType } from "../nodes/typings";
@@ -45,64 +44,22 @@ const BizUploadNodeConfigForm = ({ node, ...props }: BizUploadNodeConfigFormProp
   });
 
   const fieldSource = Form.useWatch("source", { form: formInst, preserve: true });
+  const fieldCertificate = Form.useWatch("certificate", { form: formInst, preserve: true });
+  const fieldName = useMemo(() => {
+    if (!fieldSource || fieldSource === UPLOAD_SOURCE_FORM) {
+      return fieldCertificate ? getX509SubjectAltNames(fieldCertificate).join(";") : void 0;
+    }
+    return void 0;
+  }, [fieldSource, fieldCertificate]);
 
   const handleSourceChange = (value: string) => {
     if (value === initialValues?.source) {
-      formInst.resetFields(["certificate", "privateKey", "domains"]);
+      formInst.resetFields(["certificate", "privateKey"]);
     } else {
       setTimeout(() => {
         formInst.setFieldValue("certificate", "");
         formInst.setFieldValue("privateKey", "");
-        formInst.setFieldValue("domains", "");
       }, 0);
-    }
-  };
-
-  const handleCertificatePEMChange = async (value: string) => {
-    try {
-      const resp = await validateCertificate(value);
-      formInst.setFields([
-        {
-          name: "domains",
-          value: resp.data.domains,
-        },
-        {
-          name: "certificate",
-          value: value,
-        },
-      ]);
-    } catch (e) {
-      formInst.setFields([
-        {
-          name: "domains",
-          value: "",
-        },
-        {
-          name: "certificate",
-          value: value,
-          errors: [getErrMsg(e)],
-        },
-      ]);
-    }
-  };
-
-  const handlePrivateKeyPEMChange = async (value: string) => {
-    try {
-      await validatePrivateKey(value);
-      formInst.setFields([
-        {
-          name: "privateKey",
-          value: value,
-        },
-      ]);
-    } catch (e) {
-      formInst.setFields([
-        {
-          name: "privateKey",
-          value: value,
-          errors: [getErrMsg(e)],
-        },
-      ]);
     }
   };
 
@@ -119,24 +76,16 @@ const BizUploadNodeConfigForm = ({ node, ...props }: BizUploadNodeConfigFormProp
           </Form.Item>
 
           <Show when={fieldSource === UPLOAD_SOURCE_FORM}>
-            <Form.Item name="domains" label={t("workflow_node.upload.form.domains.label")} rules={[formRule]}>
-              <Input variant="filled" placeholder={t("workflow_node.upload.form.domains.placeholder")} readOnly />
+            <Form.Item label={t("workflow_node.upload.form.name.label")}>
+              <Input placeholder={t("workflow_node.upload.form.name.placeholder")} readOnly value={fieldName} variant="filled" />
             </Form.Item>
 
             <Form.Item name="certificate" label={t("workflow_node.upload.form.certificate_pem.label")} rules={[formRule]}>
-              <TextFileInput
-                autoSize={{ minRows: 3, maxRows: 10 }}
-                placeholder={t("workflow_node.upload.form.certificate_pem.placeholder")}
-                onChange={handleCertificatePEMChange}
-              />
+              <FileTextInput autoSize={{ minRows: 3, maxRows: 10 }} placeholder={t("workflow_node.upload.form.certificate_pem.placeholder")} />
             </Form.Item>
 
             <Form.Item name="privateKey" label={t("workflow_node.upload.form.private_key_pem.label")} rules={[formRule]}>
-              <TextFileInput
-                autoSize={{ minRows: 3, maxRows: 10 }}
-                placeholder={t("workflow_node.upload.form.private_key_pem.placeholder")}
-                onChange={handlePrivateKeyPEMChange}
-              />
+              <FileTextInput autoSize={{ minRows: 3, maxRows: 10 }} placeholder={t("workflow_node.upload.form.private_key_pem.placeholder")} />
             </Form.Item>
           </Show>
 
@@ -185,6 +134,7 @@ const getAnchorItems = ({ i18n = getI18n() }: { i18n?: ReturnType<typeof getI18n
 
 const getInitialValues = (): Nullish<z.infer<ReturnType<typeof getSchema>>> => {
   return {
+    source: UPLOAD_SOURCE_FORM,
     certificate: "",
     privateKey: "",
     ...(defaultNodeConfigForBizUpload() as Nullish<z.infer<ReturnType<typeof getSchema>>>),
@@ -196,27 +146,31 @@ const getSchema = ({ i18n = getI18n() }: { i18n?: ReturnType<typeof getI18n> }) 
 
   return z
     .object({
-      source: z.enum([UPLOAD_SOURCE_FORM, UPLOAD_SOURCE_LOCAL, UPLOAD_SOURCE_URL], t("workflow_node.upload.form.source.placeholder")),
+      source: z.enum([UPLOAD_SOURCE_FORM, UPLOAD_SOURCE_LOCAL, UPLOAD_SOURCE_URL]).default(UPLOAD_SOURCE_FORM),
+      name: z.string().nullish(),
       certificate: z.string().nonempty(),
       privateKey: z.string().nonempty(),
-      domains: z.string().nullish(),
     })
     .superRefine((values, ctx) => {
       switch (values.source) {
         case UPLOAD_SOURCE_FORM:
           {
-            if (!z.string().nonempty().safeParse(values.certificate).success) {
+            const scCertificate = z.string().refine((v) => validatePEMCertificate(v), t("workflow_node.upload.form.certificate_pem.errmsg.invalid"));
+            const spCertificate = scCertificate.safeParse(values.certificate);
+            if (!spCertificate.success) {
               ctx.addIssue({
                 code: "custom",
-                message: t("workflow_node.upload.form.certificate_pem.placeholder"),
+                message: z.treeifyError(spCertificate.error).errors.join(),
                 path: ["certificate"],
               });
             }
 
-            if (!z.string().nonempty().safeParse(values.privateKey).success) {
+            const scPrivateKey = z.string().refine((v) => validatePEMPrivateKey(v), t("workflow_node.upload.form.private_key_pem.errmsg.invalid"));
+            const spPrivateKey = scPrivateKey.safeParse(values.privateKey);
+            if (!spPrivateKey.success) {
               ctx.addIssue({
                 code: "custom",
-                message: t("workflow_node.upload.form.private_key_pem.placeholder"),
+                message: z.treeifyError(spPrivateKey.error).errors.join(),
                 path: ["privateKey"],
               });
             }
@@ -225,18 +179,22 @@ const getSchema = ({ i18n = getI18n() }: { i18n?: ReturnType<typeof getI18n> }) 
 
         case UPLOAD_SOURCE_LOCAL:
           {
-            if (!z.string().nonempty().safeParse(values.certificate).success) {
+            const scCertificate = z.string().nonempty();
+            const spCertificate = scCertificate.safeParse(values.certificate);
+            if (!spCertificate.success) {
               ctx.addIssue({
                 code: "custom",
-                message: t("workflow_node.upload.form.certificate_path.placeholder"),
+                message: z.treeifyError(spCertificate.error).errors.join(),
                 path: ["certificate"],
               });
             }
 
-            if (!z.string().nonempty().safeParse(values.privateKey).success) {
+            const scPrivateKey = z.string().nonempty();
+            const spPrivateKey = scPrivateKey.safeParse(values.privateKey);
+            if (!spPrivateKey.success) {
               ctx.addIssue({
                 code: "custom",
-                message: t("workflow_node.upload.form.certificate_path.placeholder"),
+                message: z.treeifyError(spPrivateKey.error).errors.join(),
                 path: ["privateKey"],
               });
             }
@@ -245,31 +203,25 @@ const getSchema = ({ i18n = getI18n() }: { i18n?: ReturnType<typeof getI18n> }) 
 
         case UPLOAD_SOURCE_URL:
           {
-            if (!z.url().safeParse(values.certificate).success) {
+            const scCertificate = z.url({ protocol: z.core.regexes.httpProtocol });
+            const spCertificate = scCertificate.safeParse(values.certificate);
+            if (!spCertificate.success) {
               ctx.addIssue({
                 code: "custom",
-                message: t("workflow_node.upload.form.certificate_url.placeholder"),
+                message: z.treeifyError(spCertificate.error).errors.join(),
                 path: ["certificate"],
               });
             }
 
-            if (!z.url().safeParse(values.privateKey).success) {
+            const scPrivateKey = z.url({ protocol: z.core.regexes.httpProtocol });
+            const spPrivateKey = scPrivateKey.safeParse(values.privateKey);
+            if (!spPrivateKey.success) {
               ctx.addIssue({
                 code: "custom",
-                message: t("workflow_node.upload.form.private_key_url.placeholder"),
+                message: z.treeifyError(spPrivateKey.error).errors.join(),
                 path: ["privateKey"],
               });
             }
-          }
-          break;
-
-        default:
-          {
-            ctx.addIssue({
-              code: "custom",
-              message: t("workflow_node.upload.form.source.placeholder"),
-              path: ["source"],
-            });
           }
           break;
       }

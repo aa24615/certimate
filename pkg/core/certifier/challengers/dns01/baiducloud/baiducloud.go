@@ -1,11 +1,12 @@
 package baiducloud
 
 import (
-	"errors"
+	"fmt"
 	"time"
 
-	"github.com/certimate-go/certimate/pkg/core/certifier"
-	"github.com/certimate-go/certimate/pkg/core/certifier/challengers/dns01/baiducloud/internal"
+	"github.com/go-acme/lego/v5/providers/dns/baiducloud"
+
+	"github.com/certimate-go/certimate/pkg/core"
 )
 
 type ChallengerConfig struct {
@@ -15,14 +16,12 @@ type ChallengerConfig struct {
 	DnsTTL                int    `json:"dnsTTL,omitempty"`
 }
 
-func NewChallenger(config *ChallengerConfig) (certifier.ACMEChallenger, error) {
+func NewChallenger(config *ChallengerConfig) (core.ACMEChallenger, error) {
 	if config == nil {
-		return nil, errors.New("the configuration of the acme challenge provider is nil")
+		return nil, fmt.Errorf("the configuration of the acme challenge provider is nil")
 	}
 
-	// 没有使用 github.com/go-acme/lego/v4/providers/dns/baiducloud
-	// 因为该实现存在一些问题
-	providerConfig := internal.NewDefaultConfig()
+	providerConfig := baiducloud.NewDefaultConfig()
 	providerConfig.AccessKeyID = config.AccessKeyId
 	providerConfig.SecretAccessKey = config.SecretAccessKey
 	if config.DnsPropagationTimeout != 0 {
@@ -32,7 +31,7 @@ func NewChallenger(config *ChallengerConfig) (certifier.ACMEChallenger, error) {
 		providerConfig.TTL = config.DnsTTL
 	}
 
-	provider, err := internal.NewDNSProviderConfig(providerConfig)
+	provider, err := baiducloud.NewDNSProviderConfig(providerConfig)
 	if err != nil {
 		return nil, err
 	}

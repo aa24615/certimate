@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/certimate-go/certimate/internal/domain"
 	"github.com/certimate-go/certimate/internal/notify"
 	"github.com/certimate-go/certimate/internal/repository"
 )
@@ -14,8 +15,7 @@ import (
 type bizNotifyNodeExecutor struct {
 	nodeExecutor
 
-	accessRepo   accessRepository
-	settingsRepo settingsRepository
+	accessRepo accessRepository
 }
 
 func (ne *bizNotifyNodeExecutor) Execute(execCtx *NodeExecutionContext) (*NodeExecutionResult, error) {
@@ -33,7 +33,7 @@ func (ne *bizNotifyNodeExecutor) Execute(execCtx *NodeExecutionContext) (*NodeEx
 	// 读取部署提供商授权
 	providerAccessConfig := make(map[string]any)
 	if nodeCfg.ProviderAccessId != "" {
-		if access, err := ne.accessRepo.GetById(execCtx.ctx, nodeCfg.ProviderAccessId); err != nil {
+		if access, err := ne.accessRepo.GetById(execCtx.Context(), nodeCfg.ProviderAccessId); err != nil {
 			return nil, fmt.Errorf("failed to get access #%s record: %w", nodeCfg.ProviderAccessId, err)
 		} else {
 			providerAccessConfig = access.Config
@@ -68,13 +68,13 @@ func (ne *bizNotifyNodeExecutor) Execute(execCtx *NodeExecutionContext) (*NodeEx
 	// 推送通知
 	notifier := notify.NewClient(notify.WithLogger(ne.logger))
 	notifyReq := &notify.SendNotificationRequest{
-		Provider:               nodeCfg.Provider,
+		Provider:               domain.NotificationProviderType(nodeCfg.Provider),
 		ProviderAccessConfig:   providerAccessConfig,
 		ProviderExtendedConfig: nodeCfg.ProviderConfig,
 		Subject:                subject,
 		Message:                message,
 	}
-	if _, err := notifier.SendNotification(execCtx.ctx, notifyReq); err != nil {
+	if _, err := notifier.SendNotification(execCtx.Context(), notifyReq); err != nil {
 		ne.logger.Warn("could not send notification")
 		return execRes, err
 	}
@@ -109,6 +109,5 @@ func newBizNotifyNodeExecutor() NodeExecutor {
 	return &bizNotifyNodeExecutor{
 		nodeExecutor: nodeExecutor{logger: slog.Default()},
 		accessRepo:   repository.NewAccessRepository(),
-		settingsRepo: repository.NewSettingsRepository(),
 	}
 }

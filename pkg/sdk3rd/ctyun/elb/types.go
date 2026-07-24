@@ -6,14 +6,14 @@ import (
 	"strconv"
 )
 
-type apiResponse interface {
+type sdkResponse interface {
 	GetStatusCode() string
 	GetMessage() string
 	GetError() string
 	GetDescription() string
 }
 
-type apiResponseBase struct {
+type sdkResponseBase struct {
 	StatusCode  json.RawMessage `json:"statusCode,omitempty"`
 	Message     *string         `json:"message,omitempty"`
 	Error       *string         `json:"error,omitempty"`
@@ -21,7 +21,7 @@ type apiResponseBase struct {
 	RequestId   *string         `json:"requestId,omitempty"`
 }
 
-func (r *apiResponseBase) GetStatusCode() string {
+func (r *sdkResponseBase) GetStatusCode() string {
 	if r.StatusCode == nil {
 		return ""
 	}
@@ -44,7 +44,7 @@ func (r *apiResponseBase) GetStatusCode() string {
 	}
 }
 
-func (r *apiResponseBase) GetMessage() string {
+func (r *sdkResponseBase) GetMessage() string {
 	if r.Message == nil {
 		return ""
 	}
@@ -52,7 +52,7 @@ func (r *apiResponseBase) GetMessage() string {
 	return *r.Message
 }
 
-func (r *apiResponseBase) GetError() string {
+func (r *sdkResponseBase) GetError() string {
 	if r.Error == nil {
 		return ""
 	}
@@ -60,7 +60,7 @@ func (r *apiResponseBase) GetError() string {
 	return *r.Error
 }
 
-func (r *apiResponseBase) GetDescription() string {
+func (r *sdkResponseBase) GetDescription() string {
 	if r.Description == nil {
 		return ""
 	}
@@ -68,37 +68,4 @@ func (r *apiResponseBase) GetDescription() string {
 	return *r.Description
 }
 
-var _ apiResponse = (*apiResponseBase)(nil)
-
-type CertificateRecord struct {
-	ID          string `json:"ID"`
-	RegionID    string `json:"regionID"`
-	AzName      string `json:"azName"`
-	ProjectID   string `json:"projectID"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Type        string `json:"type"`
-	Certificate string `json:"certificate"`
-	PrivateKey  string `json:"privateKey"`
-	Status      string `json:"status"`
-	CreatedTime string `json:"createdTime"`
-	UpdatedTime string `json:"updatedTime"`
-}
-
-type ListenerRecord struct {
-	ID                  string `json:"ID"`
-	RegionID            string `json:"regionID"`
-	AzName              string `json:"azName"`
-	ProjectID           string `json:"projectID"`
-	Name                string `json:"name"`
-	Description         string `json:"description"`
-	LoadBalancerID      string `json:"loadBalancerID"`
-	Protocol            string `json:"protocol"`
-	ProtocolPort        int32  `json:"protocolPort"`
-	CertificateID       string `json:"certificateID,omitempty"`
-	CaEnabled           bool   `json:"caEnabled"`
-	ClientCertificateID string `json:"clientCertificateID,omitempty"`
-	Status              string `json:"status"`
-	CreatedTime         string `json:"createdTime"`
-	UpdatedTime         string `json:"updatedTime"`
-}
+var _ sdkResponse = (*sdkResponseBase)(nil)

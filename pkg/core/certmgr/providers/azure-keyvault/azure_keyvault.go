@@ -12,10 +12,17 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azcertificates"
+	"github.com/samber/lo"
 
-	"github.com/certimate-go/certimate/pkg/core/certmgr"
-	azenv "github.com/certimate-go/certimate/pkg/sdk3rd/azure/env"
+	"github.com/certimate-go/certimate/pkg/core"
 	xcert "github.com/certimate-go/certimate/pkg/utils/cert"
+	xazure "github.com/certimate-go/certimate/pkg/utils/third-party/azure"
+)
+
+type (
+	Provider      = core.Certmgr
+	UploadResult  = core.CertmgrUploadResult
+	ReplaceResult = core.CertmgrReplaceResult
 )
 
 type CertmgrConfig struct {
@@ -37,14 +44,14 @@ type Certmgr struct {
 	sdkClient *azcertificates.Client
 }
 
-var _ certmgr.Provider = (*Certmgr)(nil)
+var _ Provider = (*Certmgr)(nil)
 
 func NewCertmgr(config *CertmgrConfig) (*Certmgr, error) {
 	if config == nil {
-		return nil, errors.New("the configuration of the certmgr provider is nil")
+		return nil, fmt.Errorf("the configuration of the certmgr provider is nil")
 	}
 
-	client, err := createSDKClient(config.TenantId, config.ClientId, config.ClientSecret, config.CloudName, config.KeyVaultName)
+	client, err := createSDKClient(config.CloudName, config.TenantId, config.ClientId, config.ClientSecret, config.KeyVaultName)
 	if err != nil {
 		return nil, fmt.Errorf("could not create client: %w", err)
 	}
@@ -64,7 +71,7 @@ func (c *Certmgr) SetLogger(logger *slog.Logger) {
 	}
 }
 
-func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*certmgr.UploadResult, error) {
+func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*UploadResult, error) {
 	// 解析证书内容
 	certX509, err := xcert.ParseCertificateFromPEM(certPEM)
 	if err != nil {
@@ -72,16 +79,14 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 	}
 
 	// 生成 Azure 业务参数
-	const TAG_CERTCN = "certimate/cert-cn"
-	const TAG_CERTSN = "certimate/cert-sn"
 	certCN := certX509.Subject.CommonName
 	certSN := certX509.SerialNumber.Text(16)
 
 	// 获取证书列表，避免重复上传
 	// REF: https://learn.microsoft.com/en-us/rest/api/keyvault/certificates/get-certificates/get-certificates
-	listCertificatesPager := c.sdkClient.NewListCertificatePropertiesPager(nil)
+	listCertificatesPager := c.sdkClient.NewListCertificatePropertiesPager(&azcertificates.ListCertificatePropertiesOptions{})
 	for listCertificatesPager.More() {
-		page, err := listCertificatesPager.NextPage(context.TODO())
+		page, err := listCertificatesPager.NextPage(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("failed to execute sdk request 'keyvault.GetCertificates': %w", err)
 		}
@@ -90,23 +95,21 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 			// 对比证书有效期
 			if certItem.Attributes == nil {
 				continue
-			}
-			if certItem.Attributes.NotBefore == nil || !certItem.Attributes.NotBefore.Equal(certX509.NotBefore) {
+			} else if !certX509.NotBefore.Equal(lo.FromPtr(certItem.Attributes.NotBefore)) {
 				continue
-			}
-			if certItem.Attributes.Expires == nil || !certItem.Attributes.Expires.Equal(certX509.NotAfter) {
+			} else if !certX509.NotAfter.Equal(lo.FromPtr(certItem.Attributes.Expires)) {
 				continue
 			}
 
 			// 对比 Tag 中的通用名称
-			if v, ok := certItem.Tags[TAG_CERTCN]; !ok || v == nil {
+			if v, ok := certItem.Tags[kvTagCertCN]; !ok || v == nil {
 				continue
 			} else if *v != certCN {
 				continue
 			}
 
 			// 对比 Tag 中的序列号
-			if v, ok := certItem.Tags[TAG_CERTSN]; !ok || v == nil {
+			if v, ok := certItem.Tags[kvTagCertSN]; !ok || v == nil {
 				continue
 			} else if *v != certSN {
 				continue
@@ -114,8 +117,15 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 
 			// 对比证书内容
 			getCertificateResp, err := c.sdkClient.GetCertificate(ctx, certItem.ID.Name(), certItem.ID.Version(), nil)
-			c.logger.Debug("sdk request 'keyvault.GetCertificate'", slog.String("request.certificateName", certItem.ID.Name()), slog.String("request.certificateVersion", certItem.ID.Version()), slog.Any("response", getCertificateResp))
+			c.logger.Debug("sdk request 'keyvault.GetCertificate'", slog.String("params.certificateName", certItem.ID.Name()), slog.String("params.certificateVersion", certItem.ID.Version()), slog.Any("response", getCertificateResp))
 			if err != nil {
+				var sdkErr *azcore.ResponseError
+				if errors.As(err, &sdkErr) {
+					if sdkErrCode := sdkErr.ErrorCode; sdkErrCode == "ResourceNotFound" || sdkErrCode == "CertificateNotFound" {
+						continue
+					}
+				}
+
 				return nil, fmt.Errorf("failed to execute sdk request 'keyvault.GetCertificate': %w", err)
 			} else {
 				if !xcert.EqualCertificatesFromPEM(certPEM, string(getCertificateResp.CER)) {
@@ -125,7 +135,7 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 
 			// 如果以上信息都一致，则视为已存在相同证书，直接返回
 			c.logger.Info("ssl certificate already exists")
-			return &certmgr.UploadResult{
+			return &UploadResult{
 				CertId:   string(*certItem.ID),
 				CertName: certItem.ID.Name(),
 			}, nil
@@ -138,7 +148,7 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 	// Azure Key Vault 不支持导入带有 Certificate Chain 的 PEM 证书。
 	// Issue Link: https://github.com/Azure/azure-cli/issues/19017
 	// 暂时的解决方法是，将 PEM 证书转换成 PFX 格式，然后再导入。
-	certPFX, err := xcert.TransformCertificateFromPEMToPFX(certPEM, privkeyPEM, "")
+	certPFX, err := xcert.TransformCertificateFromPEMToPFX(certPEM, privkeyPEM, "", nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to transform certificate from PEM to PFX: %w", err)
 	}
@@ -153,23 +163,23 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 			},
 		},
 		Tags: map[string]*string{
-			TAG_CERTCN: to.Ptr(certCN),
-			TAG_CERTSN: to.Ptr(certSN),
+			kvTagCertCN: to.Ptr(certCN),
+			kvTagCertSN: to.Ptr(certSN),
 		},
 	}
 	importCertificateResp, err := c.sdkClient.ImportCertificate(ctx, certName, importCertificateParams, nil)
-	c.logger.Debug("sdk request 'keyvault.ImportCertificate'", slog.String("request.certificateName", certName), slog.Any("request.parameters", importCertificateParams), slog.Any("response", importCertificateResp))
+	c.logger.Debug("sdk request 'keyvault.ImportCertificate'", slog.String("params.certificateName", certName), slog.Any("request", importCertificateParams), slog.Any("response", importCertificateResp))
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute sdk request 'keyvault.ImportCertificate': %w", err)
 	}
 
-	return &certmgr.UploadResult{
+	return &UploadResult{
 		CertId:   string(*importCertificateResp.ID),
 		CertName: certName,
 	}, nil
 }
 
-func (c *Certmgr) Replace(ctx context.Context, certIdOrName string, certPEM, privkeyPEM string) (*certmgr.OperateResult, error) {
+func (c *Certmgr) Replace(ctx context.Context, certIdOrName string, certPEM, privkeyPEM string) (*ReplaceResult, error) {
 	// 解析证书内容
 	certX509, err := xcert.ParseCertificateFromPEM(certPEM)
 	if err != nil {
@@ -177,7 +187,7 @@ func (c *Certmgr) Replace(ctx context.Context, certIdOrName string, certPEM, pri
 	}
 
 	// 转换证书格式
-	certPFX, err := xcert.TransformCertificateFromPEMToPFX(certPEM, privkeyPEM, "")
+	certPFX, err := xcert.TransformCertificateFromPEMToPFX(certPEM, privkeyPEM, "", nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to transform certificate from PEM to PFX: %w", err)
 	}
@@ -185,16 +195,16 @@ func (c *Certmgr) Replace(ctx context.Context, certIdOrName string, certPEM, pri
 	// 获取证书
 	// REF: https://learn.microsoft.com/en-us/rest/api/keyvault/certificates/get-certificate/get-certificate
 	getCertificateResp, err := c.sdkClient.GetCertificate(ctx, certIdOrName, "", nil)
-	c.logger.Debug("sdk request 'keyvault.GetCertificate'", slog.String("request.certificateName", certIdOrName), slog.Any("response", getCertificateResp))
+	c.logger.Debug("sdk request 'keyvault.GetCertificate'", slog.String("params.certificateName", certIdOrName), slog.Any("response", getCertificateResp))
 	if err != nil {
-		var respErr *azcore.ResponseError
-		if !errors.As(err, &respErr) || (respErr.ErrorCode != "ResourceNotFound" && respErr.ErrorCode != "CertificateNotFound") {
+		var sdkErr *azcore.ResponseError
+		if !errors.As(err, &sdkErr) || (sdkErr.ErrorCode != "ResourceNotFound" && sdkErr.ErrorCode != "CertificateNotFound") {
 			return nil, fmt.Errorf("failed to execute sdk request 'keyvault.GetCertificate': %w", err)
 		}
 	} else {
 		// 如果已存在相同证书，直接返回
 		if xcert.EqualCertificatesFromPEM(certPEM, string(getCertificateResp.CER)) {
-			return &certmgr.OperateResult{}, nil
+			return &ReplaceResult{}, nil
 		}
 	}
 
@@ -208,26 +218,31 @@ func (c *Certmgr) Replace(ctx context.Context, certIdOrName string, certPEM, pri
 			},
 		},
 		Tags: map[string]*string{
-			"certimate/cert-cn": to.Ptr(certX509.Subject.CommonName),
-			"certimate/cert-sn": to.Ptr(certX509.SerialNumber.Text(16)),
+			kvTagCertCN: to.Ptr(certX509.Subject.CommonName),
+			kvTagCertSN: to.Ptr(certX509.SerialNumber.Text(16)),
 		},
 	}
 	importCertificateResp, err := c.sdkClient.ImportCertificate(ctx, certIdOrName, importCertificateParams, nil)
-	c.logger.Debug("sdk request 'keyvault.ImportCertificate'", slog.String("request.certificateName", certIdOrName), slog.Any("request.parameters", importCertificateParams), slog.Any("response", importCertificateResp))
+	c.logger.Debug("sdk request 'keyvault.ImportCertificate'", slog.String("params.certificateName", certIdOrName), slog.Any("request", importCertificateParams), slog.Any("response", importCertificateResp))
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute sdk request 'keyvault.ImportCertificate': %w", err)
 	}
 
-	return &certmgr.OperateResult{}, nil
+	return &ReplaceResult{}, nil
 }
 
-func createSDKClient(tenantId, clientId, clientSecret, cloudName, keyvaultName string) (*azcertificates.Client, error) {
-	env, err := azenv.GetCloudEnvConfiguration(cloudName)
+const (
+	kvTagCertCN = "certimate/cert-cn"
+	kvTagCertSN = "certimate/cert-sn"
+)
+
+func createSDKClient(cloudName, tenantId, clientId, clientSecret, keyvaultName string) (*azcertificates.Client, error) {
+	env, err := xazure.GetCloudEnvConfiguration(cloudName)
 	if err != nil {
 		return nil, err
 	}
-	clientOptions := azcore.ClientOptions{Cloud: env}
 
+	clientOptions := azcore.ClientOptions{Cloud: env}
 	credential, err := azidentity.NewClientSecretCredential(tenantId, clientId, clientSecret,
 		&azidentity.ClientSecretCredentialOptions{ClientOptions: clientOptions})
 	if err != nil {
@@ -235,9 +250,9 @@ func createSDKClient(tenantId, clientId, clientSecret, cloudName, keyvaultName s
 	}
 
 	endpoint := fmt.Sprintf("https://%s.vault.azure.net", keyvaultName)
-	if azenv.IsUSGovernmentEnv(cloudName) {
+	if xazure.IsUSGovernmentEnv(cloudName) {
 		endpoint = fmt.Sprintf("https://%s.vault.usgovcloudapi.net", keyvaultName)
-	} else if azenv.IsChinaEnv(cloudName) {
+	} else if xazure.IsChinaEnv(cloudName) {
 		endpoint = fmt.Sprintf("https://%s.vault.azure.cn", keyvaultName)
 	}
 

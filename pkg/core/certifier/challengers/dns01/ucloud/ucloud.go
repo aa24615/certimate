@@ -1,11 +1,12 @@
 package ucloud
 
 import (
-	"errors"
+	"fmt"
 	"time"
 
-	"github.com/certimate-go/certimate/pkg/core/certifier"
-	"github.com/certimate-go/certimate/pkg/core/certifier/challengers/dns01/ucloud/internal"
+	"github.com/go-acme/lego/v5/providers/dns/ucloud"
+
+	"github.com/certimate-go/certimate/pkg/core"
 )
 
 type ChallengerConfig struct {
@@ -16,15 +17,15 @@ type ChallengerConfig struct {
 	DnsTTL                int    `json:"dnsTTL,omitempty"`
 }
 
-func NewChallenger(config *ChallengerConfig) (certifier.ACMEChallenger, error) {
+func NewChallenger(config *ChallengerConfig) (core.ACMEChallenger, error) {
 	if config == nil {
-		return nil, errors.New("config is nil")
+		return nil, fmt.Errorf("config is nil")
 	}
 
-	providerConfig := internal.NewDefaultConfig()
+	providerConfig := ucloud.NewDefaultConfig()
 	providerConfig.PrivateKey = config.PrivateKey
 	providerConfig.PublicKey = config.PublicKey
-	providerConfig.ProjectId = config.ProjectId
+	providerConfig.ProjectID = config.ProjectId
 	if config.DnsTTL != 0 {
 		providerConfig.TTL = config.DnsTTL
 	}
@@ -32,7 +33,7 @@ func NewChallenger(config *ChallengerConfig) (certifier.ACMEChallenger, error) {
 		providerConfig.PropagationTimeout = time.Duration(config.DnsPropagationTimeout) * time.Second
 	}
 
-	provider, err := internal.NewDNSProviderConfig(providerConfig)
+	provider, err := ucloud.NewDNSProviderConfig(providerConfig)
 	if err != nil {
 		return nil, err
 	}

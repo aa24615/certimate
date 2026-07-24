@@ -1,18 +1,19 @@
 package internal
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"sync"
 	"time"
 
-	"github.com/go-acme/lego/v4/challenge"
-	"github.com/go-acme/lego/v4/challenge/dns01"
-	"github.com/go-acme/lego/v4/platform/config/env"
+	"github.com/go-acme/lego/v5/challenge"
+	"github.com/go-acme/lego/v5/challenge/dns01"
+	"github.com/go-acme/lego/v5/platform/env"
 	"github.com/samber/lo"
-	"gitlab.ecloud.com/ecloud/ecloudsdkclouddns"
+	"gitlab.ecloud.com/ecloud/ecloudsdkcloudcore/config"
 	"gitlab.ecloud.com/ecloud/ecloudsdkclouddns/model"
-	"gitlab.ecloud.com/ecloud/ecloudsdkcore/config"
+
+	"github.com/certimate-go/certimate/pkg/sdk3rd-trimmed/gitlab.ecloud.com/ecloud/ecloudsdkclouddns"
 )
 
 const (
@@ -34,28 +35,28 @@ type Config struct {
 	AccessKey string
 	SecretKey string
 
+	TTL                int
 	PropagationTimeout time.Duration
 	PollingInterval    time.Duration
-	TTL                int
 	ReadTimeout        int
 	ConnectTimeout     int
 }
 
 type DNSProvider struct {
-	client *ecloudsdkclouddns.Client
 	config *Config
+	client *ecloudsdkclouddns.Client
 
-	recordIDs   map[string]string
+	recordIDs   map[string]string // Key: ChallengeToken; Value: RecordID
 	recordIDsMu sync.Mutex
 }
 
 func NewDefaultConfig() *Config {
 	return &Config{
-		ReadTimeout:        env.GetOrDefaultInt(EnvReadTimeout, 30),
-		ConnectTimeout:     env.GetOrDefaultInt(EnvConnectTimeout, 30),
 		TTL:                env.GetOrDefaultInt(EnvTTL, 600),
 		PropagationTimeout: env.GetOrDefaultSecond(EnvPropagationTimeout, 10*time.Minute),
 		PollingInterval:    env.GetOrDefaultSecond(EnvPollingInterval, dns01.DefaultPollingInterval),
+		ReadTimeout:        env.GetOrDefaultInt(EnvReadTimeout, 30),
+		ConnectTimeout:     env.GetOrDefaultInt(EnvConnectTimeout, 30),
 	}
 }
 
@@ -74,31 +75,29 @@ func NewDNSProvider() (*DNSProvider, error) {
 
 func NewDNSProviderConfig(cfg *Config) (*DNSProvider, error) {
 	if cfg == nil {
-		return nil, errors.New("cmccecloud: the configuration of the DNS provider is nil")
+		return nil, fmt.Errorf("cmccecloud: the configuration of the DNS provider is nil")
 	}
 
 	client := ecloudsdkclouddns.NewClient(&config.Config{
-		AccessKey: cfg.AccessKey,
-		SecretKey: cfg.SecretKey,
-		// 资源池常量见: https://ecloud.10086.cn/op-help-center/doc/article/54462
-		// 默认全局
+		AccessKey:      cfg.AccessKey,
+		SecretKey:      cfg.SecretKey,
 		PoolId:         "CIDC-CORE-00",
 		ReadTimeOut:    cfg.ReadTimeout,
 		ConnectTimeout: cfg.ConnectTimeout,
 	})
 
 	return &DNSProvider{
-		client:      client,
 		config:      cfg,
+		client:      client,
 		recordIDs:   make(map[string]string),
 		recordIDsMu: sync.Mutex{},
 	}, nil
 }
 
-func (d *DNSProvider) Present(domain, token, keyAuth string) error {
-	info := dns01.GetChallengeInfo(domain, keyAuth)
+func (d *DNSProvider) Present(ctx context.Context, domain, token, keyAuth string) error {
+	info := dns01.GetChallengeInfo(ctx, domain, keyAuth)
 
-	zoneName, err := dns01.FindZoneByFqdn(info.EffectiveFQDN)
+	zoneName, err := dns01.DefaultClient().FindZoneByFqdn(ctx, info.EffectiveFQDN)
 	if err != nil {
 		return fmt.Errorf("cmccecloud: could not find zone for domain %q: %w", domain, err)
 	}
@@ -108,7 +107,7 @@ func (d *DNSProvider) Present(domain, token, keyAuth string) error {
 		return fmt.Errorf("cmccecloud: %w", err)
 	}
 
-	cmccCreateRecordReq := &model.CreateRecordOpenapiRequest{
+	request := &model.CreateRecordOpenapiRequest{
 		CreateRecordOpenapiBody: &model.CreateRecordOpenapiBody{
 			LineId:      "0", // 默认线路
 			Rr:          subDomain,
@@ -119,22 +118,22 @@ func (d *DNSProvider) Present(domain, token, keyAuth string) error {
 			Ttl:         lo.ToPtr(int32(d.config.TTL)),
 		},
 	}
-	cmccCreateRecordResp, err := d.client.CreateRecordOpenapi(cmccCreateRecordReq)
+	response, err := d.client.CreateRecordOpenapi(request)
 	if err != nil {
 		return fmt.Errorf("cmccecloud: error when create record: %w", err)
-	} else if cmccCreateRecordResp.State != model.CreateRecordOpenapiResponseStateEnumOk {
-		return fmt.Errorf("cmccecloud: failed to create record: unexpected response state: '%s', errcode: '%s', errmsg: '%s'", cmccCreateRecordResp.State, cmccCreateRecordResp.ErrorCode, cmccCreateRecordResp.ErrorMessage)
+	} else if response.State != model.CreateRecordOpenapiResponseStateEnumOk {
+		return fmt.Errorf("cmccecloud: failed to create record: unexpected response state: '%s', errcode: '%s', errmsg: '%s'", response.State, response.ErrorCode, response.ErrorMessage)
 	}
 
 	d.recordIDsMu.Lock()
-	d.recordIDs[token] = cmccCreateRecordResp.Body.RecordId
+	d.recordIDs[token] = response.Body.RecordId
 	d.recordIDsMu.Unlock()
 
 	return nil
 }
 
-func (d *DNSProvider) CleanUp(domain, token, keyAuth string) error {
-	info := dns01.GetChallengeInfo(domain, keyAuth)
+func (d *DNSProvider) CleanUp(ctx context.Context, domain, token, keyAuth string) error {
+	info := dns01.GetChallengeInfo(ctx, domain, keyAuth)
 
 	d.recordIDsMu.Lock()
 	recordID, ok := d.recordIDs[token]
@@ -143,17 +142,21 @@ func (d *DNSProvider) CleanUp(domain, token, keyAuth string) error {
 		return fmt.Errorf("cmccecloud: unknown record ID for '%s'", info.EffectiveFQDN)
 	}
 
-	cmccDeleteRecordReq := &model.DeleteRecordOpenapiRequest{
+	request := &model.DeleteRecordOpenapiRequest{
 		DeleteRecordOpenapiBody: &model.DeleteRecordOpenapiBody{
 			RecordIdList: []string{recordID},
 		},
 	}
-	cmccDeleteRecordResp, err := d.client.DeleteRecordOpenapi(cmccDeleteRecordReq)
+	response, err := d.client.DeleteRecordOpenapi(request)
 	if err != nil {
 		return fmt.Errorf("cmccecloud: error when delete record: %w", err)
-	} else if cmccDeleteRecordResp.State != model.DeleteRecordOpenapiResponseStateEnumOk {
-		return fmt.Errorf("cmccecloud: failed to delete record, unexpected response state: '%s', errcode: '%s', errmsg: '%s'", cmccDeleteRecordResp.State, cmccDeleteRecordResp.ErrorCode, cmccDeleteRecordResp.ErrorMessage)
+	} else if response.State != model.DeleteRecordOpenapiResponseStateEnumOk {
+		return fmt.Errorf("cmccecloud: failed to delete record, unexpected response state: '%s', errcode: '%s', errmsg: '%s'", response.State, response.ErrorCode, response.ErrorMessage)
 	}
+
+	d.recordIDsMu.Lock()
+	delete(d.recordIDs, token)
+	d.recordIDsMu.Unlock()
 
 	return nil
 }

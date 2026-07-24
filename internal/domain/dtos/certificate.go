@@ -1,13 +1,21 @@
 package dtos
 
-type CertificateArchiveFileReq struct {
-	CertificateId string `json:"-"`
-	Format        string `json:"format"`
+import (
+	"github.com/certimate-go/certimate/internal/domain"
+)
+
+type CertificateDownloadReq struct {
+	CertificateId string                       `json:"-"`
+	FileFormat    domain.CertificateFormatType `json:"fileFormat"`
+	PfxPassword   string                       `json:"pfxPassword,omitempty"`
+	PfxEncoder    string                       `json:"pfxEncoder,omitempty"`
+	JksAlias      string                       `json:"jksAlias,omitempty"`
+	JksKeypass    string                       `json:"jksKeypass,omitempty"`
+	JksStorepass  string                       `json:"jksStorepass,omitempty"`
 }
 
-type CertificateArchiveFileResp struct {
-	FileBytes  []byte `json:"fileBytes"`
-	FileFormat string `json:"fileFormat"`
+type CertificateDownloadResp struct {
+	ZipBytes []byte `json:"zipBytes"`
 }
 
 type CertificateRevokeReq struct {
@@ -15,21 +23,3 @@ type CertificateRevokeReq struct {
 }
 
 type CertificateRevokeResp struct{}
-
-type CertificateValidateCertificateReq struct {
-	Certificate string `json:"certificate"`
-}
-
-type CertificateValidateCertificateResp struct {
-	IsValid bool   `json:"isValid"`
-	Domains string `json:"domains,omitempty"`
-}
-
-type CertificateValidatePrivateKeyReq struct {
-	PrivateKey string `json:"privateKey"`
-}
-
-type CertificateValidatePrivateKeyResp struct {
-	IsValid      bool   `json:"isValid"`
-	KeyAlgorithm string `json:"keyAlgorithm,omitempty"`
-}

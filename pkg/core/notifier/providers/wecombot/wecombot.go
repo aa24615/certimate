@@ -3,19 +3,28 @@ package wecombot
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
 
 	"github.com/go-resty/resty/v2"
 
-	"github.com/certimate-go/certimate/pkg/core/notifier"
+	"github.com/certimate-go/certimate/internal/app"
+	"github.com/certimate-go/certimate/pkg/core"
+	xmaps "github.com/certimate-go/certimate/pkg/utils/maps"
+)
+
+type (
+	Provider     = core.Notifier
+	NotifyResult = core.NotifierNotifyResult
 )
 
 type NotifierConfig struct {
 	// 企业微信机器人 Webhook 地址。
 	WebhookUrl string `json:"webhookUrl"`
+	// 自定义消息数据。
+	// 选填。
+	CustomPayload string `json:"customPayload,omitempty"`
 }
 
 type Notifier struct {
@@ -24,16 +33,16 @@ type Notifier struct {
 	httpClient *resty.Client
 }
 
-var _ notifier.Provider = (*Notifier)(nil)
+var _ Provider = (*Notifier)(nil)
 
 func NewNotifier(config *NotifierConfig) (*Notifier, error) {
 	if config == nil {
-		return nil, errors.New("the configuration of the notifier provider is nil")
+		return nil, fmt.Errorf("the configuration of the notifier provider is nil")
 	}
 
 	client := resty.New().
 		SetHeader("Content-Type", "application/json").
-		SetHeader("User-Agent", "certimate")
+		SetHeader("User-Agent", app.AppUserAgent)
 
 	return &Notifier{
 		config:     config,
@@ -50,7 +59,7 @@ func (n *Notifier) SetLogger(logger *slog.Logger) {
 	}
 }
 
-func (n *Notifier) Notify(ctx context.Context, subject string, message string) (*notifier.NotifyResult, error) {
+func (n *Notifier) Notify(ctx context.Context, subject string, message string) (*NotifyResult, error) {
 	webhookUrl, err := url.Parse(n.config.WebhookUrl)
 	if err != nil {
 		return nil, fmt.Errorf("dingtalk api error: invalid webhook url: %w", err)
@@ -61,6 +70,29 @@ func (n *Notifier) Notify(ctx context.Context, subject string, message string) (
 		}
 	}
 
+	var webhookData map[string]any
+	if n.config.CustomPayload == "" {
+		webhookData = map[string]any{
+			"msgtype": "text",
+			"text": map[string]string{
+				"content": subject + "\n\n" + message,
+			},
+		}
+	} else {
+		err = json.Unmarshal([]byte(n.config.CustomPayload), &webhookData)
+		if err != nil {
+			return nil, fmt.Errorf("failed to unmarshal custom payload: %w", err)
+		}
+
+		xmaps.DeepReplaceValue(webhookData, "${CERTIMATE_NOTIFIER_SUBJECT}", subject)
+		xmaps.DeepReplaceValue(webhookData, "${CERTIMATE_NOTIFIER_MESSAGE}", message)
+
+		// 兼容旧版变量
+		// TODO: remove in future version
+		xmaps.DeepReplaceValue(webhookData, "${SUBJECT}", subject)
+		xmaps.DeepReplaceValue(webhookData, "${MESSAGE}", message)
+	}
+
 	// REF: https://developer.work.weixin.qq.com/document/path/91770
 	var result struct {
 		ErrorCode    int    `json:"errcode"`
@@ -68,22 +100,17 @@ func (n *Notifier) Notify(ctx context.Context, subject string, message string) (
 	}
 	req := n.httpClient.R().
 		SetContext(ctx).
-		SetBody(map[string]any{
-			"msgtype": "text",
-			"text": map[string]string{
-				"content": subject + "\n\n" + message,
-			},
-		})
+		SetBody(webhookData)
 	resp, err := req.Post(webhookUrl.String())
 	if err != nil {
 		return nil, fmt.Errorf("wecom api error: failed to send request: %w", err)
 	} else if resp.IsError() {
-		return nil, fmt.Errorf("wecom api error: unexpected status code: %d, resp: %s", resp.StatusCode(), resp.String())
+		return nil, fmt.Errorf("wecom api error: unexpected status code: %d (resp: %s)", resp.StatusCode(), resp.String())
 	} else if err := json.Unmarshal(resp.Body(), &result); err != nil {
-		return nil, fmt.Errorf("wecom api error: failed to unmarshal response: %w", err)
+		return nil, fmt.Errorf("wecom api error: %w (resp: %s)", err, string(resp.Body()))
 	} else if result.ErrorCode != 0 {
 		return nil, fmt.Errorf("wecom api error: errcode='%d', errmsg='%s'", result.ErrorCode, result.ErrorMessage)
 	}
 
-	return &notifier.NotifyResult{}, nil
+	return &NotifyResult{}, nil
 }

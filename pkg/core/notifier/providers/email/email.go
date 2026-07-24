@@ -2,14 +2,18 @@ package email
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 
-	"github.com/wneessen/go-mail"
+	"github.com/microcosm-cc/bluemonday"
 
-	"github.com/certimate-go/certimate/pkg/core/notifier"
-	xtls "github.com/certimate-go/certimate/pkg/utils/tls"
+	"github.com/certimate-go/certimate/internal/tools/smtp"
+	"github.com/certimate-go/certimate/pkg/core"
+)
+
+type (
+	Provider     = core.Notifier
+	NotifyResult = core.NotifierNotifyResult
 )
 
 type NotifierConfig struct {
@@ -21,15 +25,19 @@ type NotifierConfig struct {
 	// 是否启用 TLS。
 	SmtpTls bool `json:"smtpTls"`
 	// 用户名。
-	Username string `json:"username"`
+	Username string `json:"username,omitempty"`
 	// 密码。
-	Password string `json:"password"`
+	Password string `json:"password,omitempty"`
 	// 发件人邮箱。
 	SenderAddress string `json:"senderAddress"`
 	// 发件人显示名称。
 	SenderName string `json:"senderName,omitempty"`
 	// 收件人邮箱。
 	ReceiverAddress string `json:"receiverAddress"`
+	// 消息格式。
+	// 可取值 [MESSAGE_FORMAT_PLAIN]、[MESSAGE_FORMAT_HTML]。
+	// 零值时默认值 [MESSAGE_FORMAT_PLAIN]。
+	MessageFormat string `json:"messageFormat,omitempty"`
 	// 是否允许不安全的连接。
 	AllowInsecureConnections bool `json:"allowInsecureConnections,omitempty"`
 }
@@ -39,11 +47,11 @@ type Notifier struct {
 	logger *slog.Logger
 }
 
-var _ notifier.Provider = (*Notifier)(nil)
+var _ Provider = (*Notifier)(nil)
 
 func NewNotifier(config *NotifierConfig) (*Notifier, error) {
 	if config == nil {
-		return nil, errors.New("the configuration of the notifier provider is nil")
+		return nil, fmt.Errorf("the configuration of the notifier provider is nil")
 	}
 
 	return &Notifier{
@@ -60,49 +68,33 @@ func (n *Notifier) SetLogger(logger *slog.Logger) {
 	}
 }
 
-func (n *Notifier) Notify(ctx context.Context, subject string, message string) (*notifier.NotifyResult, error) {
-	clientOptions := []mail.Option{
-		mail.WithSMTPAuth(mail.SMTPAuthAutoDiscover),
-		mail.WithUsername(n.config.Username),
-		mail.WithPassword(n.config.Password),
-	}
-
-	if n.config.SmtpPort == 0 {
-		if n.config.SmtpTls {
-			clientOptions = append(clientOptions, mail.WithPort(mail.DefaultPortTLS))
-		} else {
-			clientOptions = append(clientOptions, mail.WithPort(mail.DefaultPort))
-		}
-	} else {
-		clientOptions = append(clientOptions, mail.WithPort(int(n.config.SmtpPort)))
-	}
-
-	if n.config.SmtpTls {
-		tlsConfig := xtls.NewCompatibleConfig()
-		if n.config.AllowInsecureConnections {
-			tlsConfig.InsecureSkipVerify = true
-		} else {
-			tlsConfig.ServerName = n.config.SmtpHost
-		}
-
-		mail.WithSSL()
-		mail.WithSSLPort(true)
-		mail.WithTLSConfig(tlsConfig)
-	} else {
-		mail.WithTLSPolicy(mail.TLSOpportunistic)
-	}
-
-	client, err := mail.NewClient(n.config.SmtpHost, clientOptions...)
+func (n *Notifier) Notify(ctx context.Context, subject string, message string) (*NotifyResult, error) {
+	clientCfg := smtp.NewDefaultConfig()
+	clientCfg.Host = n.config.SmtpHost
+	clientCfg.Port = int(n.config.SmtpPort)
+	clientCfg.Username = n.config.Username
+	clientCfg.Password = n.config.Password
+	clientCfg.UseSsl = n.config.SmtpTls
+	clientCfg.SkipTlsVerify = n.config.AllowInsecureConnections
+	client, err := smtp.NewClient(clientCfg)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create smtp client: %w", err)
+		return nil, fmt.Errorf("failed to create SMTP client: %w", err)
 	}
 
-	client.ErrorHandlerRegistry.RegisterHandler("smtp.qq.com", "QUIT", &wQQMailQuitErrorHandler{})
 	defer client.Close()
 
-	msg := mail.NewMsg()
+	msg := smtp.NewMessage()
 	msg.Subject(subject)
-	msg.SetBodyString(mail.TypeTextPlain, message)
+	switch n.config.MessageFormat {
+	case "", MESSAGE_FORMAT_PLAIN:
+		msg.SetBodyString(smtp.MIMETypeTextPlain, message)
+	case MESSAGE_FORMAT_HTML:
+		msg.SetBodyString(smtp.MIMETypeTextHTML, bluemonday.UGCPolicy().Sanitize(message))
+		msg.AddAlternativeString(smtp.MIMETypeTextPlain, bluemonday.StrictPolicy().Sanitize(message))
+	default:
+		return nil, fmt.Errorf("unsupported message format: '%s'", n.config.MessageFormat)
+	}
+
 	if n.config.SenderName == "" {
 		msg.From(n.config.SenderAddress)
 	} else {
@@ -110,9 +102,9 @@ func (n *Notifier) Notify(ctx context.Context, subject string, message string) (
 	}
 	msg.To(n.config.ReceiverAddress)
 
-	if err := client.DialAndSend(msg); err != nil {
+	if err := client.Send(ctx, msg); err != nil {
 		return nil, fmt.Errorf("failed to send mail: %w", err)
 	}
 
-	return &notifier.NotifyResult{}, nil
+	return &NotifyResult{}, nil
 }

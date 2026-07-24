@@ -17,9 +17,9 @@ type UpdateListenerRequest struct {
 }
 
 type UpdateListenerResponse struct {
-	apiResponseBase
+	sdkResponseBase
 
-	ReturnObj []*ListenerRecord `json:"returnObj,omitempty"`
+	ReturnObj []*Listener `json:"returnObj,omitempty"`
 }
 
 func (c *Client) UpdateListener(req *UpdateListenerRequest) (*UpdateListenerResponse, error) {

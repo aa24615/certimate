@@ -8,11 +8,11 @@ const CollectionNameAccess = "access"
 
 type Access struct {
 	Meta
-	Name      string         `json:"name" db:"name"`
-	Provider  string         `json:"provider" db:"provider"`
-	Config    map[string]any `json:"config" db:"config"`
-	Reserve   string         `json:"reserve,omitempty" db:"reserve"`
-	DeletedAt *time.Time     `json:"deleted" db:"deleted"`
+	Name      string         `db:"name"     json:"name"`
+	Provider  string         `db:"provider" json:"provider"`
+	Config    map[string]any `db:"config"   json:"config"`
+	Reserve   string         `db:"reserve"  json:"reserve,omitempty"`
+	DeletedAt *time.Time     `db:"deleted" json:"deleted"`
 }
 
 type AccessConfigFor1Panel struct {
@@ -25,6 +25,11 @@ type AccessConfigFor1Panel struct {
 type AccessConfigFor35cn struct {
 	Username    string `json:"username"`
 	ApiPassword string `json:"apiPassword"`
+}
+
+type AccessConfigFor51DNScom struct {
+	ApiKey    string `json:"apiKey"`
+	ApiSecret string `json:"apiSecret"`
 }
 
 type AccessConfigForACMEExternalAccountBinding struct {
@@ -82,10 +87,12 @@ type AccessConfigForAWS struct {
 }
 
 type AccessConfigForAzure struct {
-	TenantId     string `json:"tenantId"`
-	ClientId     string `json:"clientId"`
-	ClientSecret string `json:"clientSecret"`
-	CloudName    string `json:"cloudName,omitempty"`
+	TenantId          string `json:"tenantId"`
+	ClientId          string `json:"clientId"`
+	ClientSecret      string `json:"clientSecret"`
+	SubscriptionId    string `json:"subscriptionId,omitempty"`
+	ResourceGroupName string `json:"resourceGroupName,omitempty"`
+	CloudName         string `json:"cloudName,omitempty"`
 }
 
 type AccessConfigForBaiduCloud struct {
@@ -115,6 +122,11 @@ type AccessConfigForBaotaWAF struct {
 	AllowInsecureConnections bool   `json:"allowInsecureConnections,omitempty"`
 }
 
+type AccessConfigForBeget struct {
+	Username    string `json:"username"`
+	ApiPassword string `json:"apiPassword"`
+}
+
 type AccessConfigForBookMyName struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
@@ -125,8 +137,9 @@ type AccessConfigForBunny struct {
 }
 
 type AccessConfigForBytePlus struct {
-	AccessKey string `json:"accessKey"`
-	SecretKey string `json:"secretKey"`
+	AccessKeyId     string `json:"accessKeyId"`
+	SecretAccessKey string `json:"secretAccessKey"`
+	ProjectName     string `json:"projectName,omitempty"`
 }
 
 type AccessConfigForCacheFly struct {
@@ -141,8 +154,8 @@ type AccessConfigForCdnfly struct {
 }
 
 type AccessConfigForCloudflare struct {
-	DnsApiToken  string `json:"dnsApiToken"`
-	ZoneApiToken string `json:"zoneApiToken,omitempty"`
+	ApiToken        string `json:"apiToken"`
+	ApiTokenForZone string `json:"apiTokenForZone,omitempty"`
 }
 
 type AccessConfigForClouDNS struct {
@@ -155,9 +168,25 @@ type AccessConfigForCMCCCloud struct {
 	AccessKeySecret string `json:"accessKeySecret"`
 }
 
+type AccessConfigForConoHaVPS struct {
+	ApiVersion  string `json:"apiVersion"`
+	ApiUserId   string `json:"apiUserId,omitempty"`
+	ApiUserName string `json:"apiUserName"`
+	ApiPassword string `json:"apiPassword"`
+	TenantId    string `json:"tenantId"`
+	TenantName  string `json:"tenantName,omitempty"`
+}
+
 type AccessConfigForConstellix struct {
 	ApiKey    string `json:"apiKey"`
 	SecretKey string `json:"secretKey"`
+}
+
+type AccessConfigForCPanel struct {
+	ServerUrl                string `json:"serverUrl"`
+	Username                 string `json:"username"`
+	ApiToken                 string `json:"apiToken"`
+	AllowInsecureConnections bool   `json:"allowInsecureConnections,omitempty"`
 }
 
 type AccessConfigForCTCCCloud struct {
@@ -174,13 +203,18 @@ type AccessConfigForDigitalOcean struct {
 }
 
 type AccessConfigForDingTalkBot struct {
-	WebhookUrl string `json:"webhookUrl"`
-	Secret     string `json:"secret,omitempty"`
+	WebhookUrl    string `json:"webhookUrl"`
+	Secret        string `json:"secret,omitempty"`
+	CustomPayload string `json:"customPayload,omitempty"`
 }
 
 type AccessConfigForDiscordBot struct {
 	BotToken  string `json:"botToken"`
 	ChannelId string `json:"channelId,omitempty"`
+}
+
+type AccessConfigForDNSExit struct {
+	ApiKey string `json:"apiKey"`
 }
 
 type AccessConfigForDNSLA struct {
@@ -198,8 +232,19 @@ type AccessConfigForDogeCloud struct {
 	SecretKey string `json:"secretKey"`
 }
 
+type AccessConfigForDokploy struct {
+	ServerUrl                string `json:"serverUrl"`
+	ApiKey                   string `json:"apiKey"`
+	AllowInsecureConnections bool   `json:"allowInsecureConnections,omitempty"`
+}
+
 type AccessConfigForDuckDNS struct {
 	Token string `json:"token"`
+}
+
+type AccessConfigForDynadot struct {
+	ApiKey    string `json:"apiKey"`
+	ApiSecret string `json:"apiSecret"`
 }
 
 type AccessConfigForDynu struct {
@@ -228,6 +273,17 @@ type AccessConfigForFlexCDN struct {
 	AccessKeyId              string `json:"accessKeyId"`
 	AccessKey                string `json:"accessKey"`
 	AllowInsecureConnections bool   `json:"allowInsecureConnections,omitempty"`
+}
+
+type AccessConfigForFlyIO struct {
+	ApiToken string `json:"apiToken"`
+}
+
+type AccessConfigForFTP struct {
+	Host     string `json:"host"`
+	Port     int32  `json:"port"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
 }
 
 type AccessConfigForGandinet struct {
@@ -263,6 +319,11 @@ type AccessConfigForGoEdge struct {
 	AccessKeyId              string `json:"accessKeyId"`
 	AccessKey                string `json:"accessKey"`
 	AllowInsecureConnections bool   `json:"allowInsecureConnections,omitempty"`
+}
+
+type AccessConfigForGoogleCloud struct {
+	ProjectId         string `json:"projectId"`
+	ServiceAccountKey string `json:"serviceAccountKey"`
 }
 
 type AccessConfigForGoogleTrustServices struct {
@@ -317,8 +378,9 @@ type AccessConfigForKsyun struct {
 }
 
 type AccessConfigForLarkBot struct {
-	WebhookUrl string `json:"webhookUrl"`
-	Secret     string `json:"secret,omitempty"`
+	WebhookUrl    string `json:"webhookUrl"`
+	Secret        string `json:"secret,omitempty"`
+	CustomPayload string `json:"customPayload,omitempty"`
 }
 
 type AccessConfigForLeCDN struct {
@@ -334,11 +396,27 @@ type AccessConfigForLinode struct {
 	AccessToken string `json:"accessToken"`
 }
 
+type AccessConfigForLiteSSL struct {
+	AccessConfigForACMEExternalAccountBinding
+}
+
+type AccessConfigForMatrix struct {
+	ServerUrl   string `json:"serverUrl"`
+	UserId      string `json:"userId"`
+	AccessToken string `json:"accessToken"`
+	RoomId      string `json:"roomId,omitempty"`
+}
+
 type AccessConfigForMattermost struct {
 	ServerUrl string `json:"serverUrl"`
 	Username  string `json:"username"`
 	Password  string `json:"password"`
 	ChannelId string `json:"channelId,omitempty"`
+}
+
+type AccessConfigForMohua struct {
+	Username    string `json:"username"`
+	ApiPassword string `json:"apiPassword"`
 }
 
 type AccessConfigForNamecheap struct {
@@ -365,8 +443,26 @@ type AccessConfigForNetlify struct {
 	ApiToken string `json:"apiToken"`
 }
 
+type AccessConfigForNginxProxyManager struct {
+	ServerUrl                string `json:"serverUrl"`
+	AuthMethod               string `json:"authMethod"`
+	Username                 string `json:"username,omitempty"`
+	Password                 string `json:"password,omitempty"`
+	ApiToken                 string `json:"apiToken,omitempty"`
+	AllowInsecureConnections bool   `json:"allowInsecureConnections,omitempty"`
+}
+
 type AccessConfigForNS1 struct {
 	ApiKey string `json:"apiKey"`
+}
+
+type AccessConfigForOracleCloud struct {
+	AuthMethod           string `json:"authMethod"`
+	PrivateKey           string `json:"privateKey,omitempty"`
+	PrivateKeyPassphrase string `json:"privateKeyPassphrase,omitempty"`
+	PublicKeyFingerprint string `json:"publicKeyFingerprint,omitempty"`
+	TenancyOcid          string `json:"tenancyOcid,omitempty"`
+	UserOcid             string `json:"userOcid,omitempty"`
 }
 
 type AccessConfigForOVHcloud struct {
@@ -418,18 +514,55 @@ type AccessConfigForRatPanel struct {
 	AllowInsecureConnections bool   `json:"allowInsecureConnections,omitempty"`
 }
 
+type AccessConfigForRegru struct {
+	Username        string `json:"username"`
+	Password        string `json:"password"`
+	MtlsCertificate string `json:"mtlsCertificate,omitempty"`
+	MtlsPrivateKey  string `json:"mtlsPrivateKey,omitempty"`
+}
+
 type AccessConfigForRFC2136 struct {
-	Host          string `json:"host"`
-	Port          int32  `json:"port"`
-	TsigAlgorithm string `json:"tsigAlgorithm,omitempty"`
-	TsigKey       string `json:"tsigKey,omitempty"`
-	TsigSecret    string `json:"tsigSecret,omitempty"`
+	Host            string `json:"host"`
+	Port            int32  `json:"port"`
+	TsigAlgorithm   string `json:"tsigAlgorithm,omitempty"`
+	TsigKey         string `json:"tsigKey,omitempty"`
+	TsigSecret      string `json:"tsigSecret,omitempty"`
+	TsigGssRealm    string `json:"tsigGssRealm,omitempty"`
+	TsigGssUsername string `json:"tsigGssUsername,omitempty"`
+	TsigGssPassword string `json:"tsigGssPassword,omitempty"`
+}
+
+type AccessConfigForRuCenter struct {
+	Username         string `json:"username"`
+	Password         string `json:"password"`
+	ApplicationId    string `json:"applicationId"`
+	ApplicationToken string `json:"applicationToken"`
+}
+
+type AccessConfigForS3 struct {
+	Endpoint                 string `json:"endpoint"`
+	AccessKey                string `json:"accessKey"`
+	SecretKey                string `json:"secretKey"`
+	SignatureVersion         string `json:"signatureVersion,omitempty"`
+	UsePathStyle             bool   `json:"usePathStyle,omitempty"`
+	AllowInsecureConnections bool   `json:"allowInsecureConnections,omitempty"`
 }
 
 type AccessConfigForSafeLine struct {
 	ServerUrl                string `json:"serverUrl"`
 	ApiToken                 string `json:"apiToken"`
 	AllowInsecureConnections bool   `json:"allowInsecureConnections,omitempty"`
+}
+
+type AccessConfigForSamWAF struct {
+	ServerUrl                string `json:"serverUrl"`
+	ApiKey                   string `json:"apiKey"`
+	AllowInsecureConnections bool   `json:"allowInsecureConnections,omitempty"`
+}
+
+type AccessConfigForSimplyCom struct {
+	AccountNumber string `json:"accountNumber"`
+	ApiKey        string `json:"apiKey"`
 }
 
 type AccessConfigForSlackBot struct {
@@ -465,6 +598,14 @@ type AccessConfigForSSLCom struct {
 	AccessConfigForACMEExternalAccountBinding
 }
 
+type AccessConfigForSynologyDSM struct {
+	ServerUrl                string `json:"serverUrl"`
+	Username                 string `json:"username"`
+	Password                 string `json:"password"`
+	TotpSecret               string `json:"totpSecret,omitempty"`
+	AllowInsecureConnections bool   `json:"allowInsecureConnections,omitempty"`
+}
+
 type AccessConfigForTechnitiumDNS struct {
 	ServerUrl                string `json:"serverUrl"`
 	ApiToken                 string `json:"apiToken"`
@@ -476,9 +617,15 @@ type AccessConfigForTelegramBot struct {
 	ChatId   string `json:"chatId,omitempty"`
 }
 
+type AccessConfigForTodayNIC struct {
+	UserId string `json:"userId"`
+	ApiKey string `json:"apiKey"`
+}
+
 type AccessConfigForTencentCloud struct {
 	SecretId  string `json:"secretId"`
 	SecretKey string `json:"secretKey"`
+	ProjectId int64  `json:"projectId,omitempty"`
 }
 
 type AccessConfigForUCloud struct {
@@ -505,6 +652,7 @@ type AccessConfigForVercel struct {
 type AccessConfigForVolcEngine struct {
 	AccessKeyId     string `json:"accessKeyId"`
 	SecretAccessKey string `json:"secretAccessKey"`
+	ProjectName     string `json:"projectName,omitempty"`
 }
 
 type AccessConfigForVultr struct {
@@ -526,7 +674,8 @@ type AccessConfigForWebhook struct {
 }
 
 type AccessConfigForWeComBot struct {
-	WebhookUrl string `json:"webhookUrl"`
+	WebhookUrl    string `json:"webhookUrl"`
+	CustomPayload string `json:"customPayload,omitempty"`
 }
 
 type AccessConfigForWestcn struct {
@@ -537,6 +686,12 @@ type AccessConfigForWestcn struct {
 type AccessConfigForXinnet struct {
 	AgentId     string `json:"agentId"`
 	ApiPassword string `json:"apiPassword"`
+}
+
+type AccessConfigForZenlayer struct {
+	AccessKeyId       string `json:"accessKeyId"`
+	AccessKeyPassword string `json:"accessKeyPassword"`
+	ResourceGroupId   string `json:"resourceGroupId,omitempty"`
 }
 
 type AccessConfigForZeroSSL struct {

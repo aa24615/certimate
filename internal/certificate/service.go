@@ -4,12 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/x509"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/pocketbase/dbx"
 
@@ -17,30 +14,24 @@ import (
 	"github.com/certimate-go/certimate/internal/certacme"
 	"github.com/certimate-go/certimate/internal/domain"
 	"github.com/certimate-go/certimate/internal/domain/dtos"
+	"github.com/certimate-go/certimate/internal/settings"
 	xcert "github.com/certimate-go/certimate/pkg/utils/cert"
-	xcryptokey "github.com/certimate-go/certimate/pkg/utils/crypto/key"
+	xcertpfx "github.com/certimate-go/certimate/pkg/utils/cert/pfx"
 )
 
 type CertificateService struct {
 	acmeAccountRepo acmeAccountRepository
 	certificateRepo certificateRepository
-	settingsRepo    settingsRepository
 }
 
-func NewCertificateService(
-	acmeAccountRepo acmeAccountRepository,
-	certificateRepo certificateRepository,
-	settingsRepo settingsRepository,
-) *CertificateService {
+func NewCertificateService(acmeAccountRepo acmeAccountRepository, certificateRepo certificateRepository) *CertificateService {
 	return &CertificateService{
 		acmeAccountRepo: acmeAccountRepo,
 		certificateRepo: certificateRepo,
-		settingsRepo:    settingsRepo,
 	}
 }
 
 func (s *CertificateService) InitSchedule(ctx context.Context) error {
-	// 每日清理过期证书
 	app.GetScheduler().MustAdd("cleanupCertificateExpired", "0 0 * * *", func() {
 		s.cleanupExpiredCertificates(context.Background())
 	})
@@ -48,41 +39,66 @@ func (s *CertificateService) InitSchedule(ctx context.Context) error {
 	return nil
 }
 
-func (s *CertificateService) DownloadArchivedFile(ctx context.Context, req *dtos.CertificateArchiveFileReq) (*dtos.CertificateArchiveFileResp, error) {
+func (s *CertificateService) DownloadCertificate(ctx context.Context, req *dtos.CertificateDownloadReq) (*dtos.CertificateDownloadResp, error) {
 	certificate, err := s.certificateRepo.GetById(ctx, req.CertificateId)
 	if err != nil {
 		return nil, err
 	}
 
+	canonicalName := strings.Split(certificate.SubjectAltNames, ";")[0]
+	canonicalName = strings.ReplaceAll(canonicalName, "*", "_")
+
 	var buf bytes.Buffer
 	zipWriter := zip.NewWriter(&buf)
 	defer zipWriter.Close()
 
-	resp := &dtos.CertificateArchiveFileResp{
-		FileFormat: "zip",
-	}
-
-	switch strings.ToUpper(req.Format) {
-	case "", "PEM":
+	var zipBytes []byte
+	switch req.FileFormat {
+	case "", domain.CertificateFormatTypePEM:
 		{
-			certWriter, err := zipWriter.Create("certbundle.pem")
+			serverCertPEM, issuerCertPEM, err := xcert.ExtractCertificatesFromPEM(certificate.Certificate)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("failed to extract certs: %w", err)
 			}
 
-			_, err = certWriter.Write([]byte(certificate.Certificate))
+			keyWriter, err := zipWriter.Create(fmt.Sprintf("%s.key", canonicalName))
 			if err != nil {
 				return nil, err
+			} else {
+				_, err = keyWriter.Write([]byte(certificate.PrivateKey))
+				if err != nil {
+					return nil, err
+				}
 			}
 
-			keyWriter, err := zipWriter.Create("privkey.pem")
+			certWriter, err := zipWriter.Create(fmt.Sprintf("%s.crt", canonicalName))
 			if err != nil {
 				return nil, err
+			} else {
+				_, err = certWriter.Write([]byte(certificate.Certificate))
+				if err != nil {
+					return nil, err
+				}
 			}
 
-			_, err = keyWriter.Write([]byte(certificate.PrivateKey))
+			serverCertWriter, err := zipWriter.Create(fmt.Sprintf("%s (server).pem", canonicalName))
 			if err != nil {
 				return nil, err
+			} else {
+				_, err = serverCertWriter.Write([]byte(serverCertPEM))
+				if err != nil {
+					return nil, err
+				}
+			}
+
+			intermediaCertWriter, err := zipWriter.Create(fmt.Sprintf("%s (intermedia).pem", canonicalName))
+			if err != nil {
+				return nil, err
+			} else {
+				_, err = intermediaCertWriter.Write([]byte(issuerCertPEM))
+				if err != nil {
+					return nil, err
+				}
 			}
 
 			err = zipWriter.Close()
@@ -90,37 +106,45 @@ func (s *CertificateService) DownloadArchivedFile(ctx context.Context, req *dtos
 				return nil, err
 			}
 
-			resp.FileBytes = buf.Bytes()
-			return resp, nil
+			zipBytes = buf.Bytes()
 		}
 
-	case "PFX":
+	case domain.CertificateFormatTypePFX:
 		{
-			const pfxPassword = "certimate"
+			pfxPassword := "certimate"
+			if req.PfxPassword != "" {
+				pfxPassword = req.PfxPassword
+			}
 
-			certPFX, err := xcert.TransformCertificateFromPEMToPFX(certificate.Certificate, certificate.PrivateKey, pfxPassword)
+			pfxEncoder, err := xcertpfx.ResolvePfxEncoder(req.PfxEncoder)
 			if err != nil {
 				return nil, err
 			}
 
-			certWriter, err := zipWriter.Create("cert.pfx")
+			certPFX, err := xcert.TransformCertificateFromPEMToPFX(certificate.Certificate, certificate.PrivateKey, pfxPassword, pfxEncoder)
 			if err != nil {
 				return nil, err
 			}
 
-			_, err = certWriter.Write(certPFX)
+			certWriter, err := zipWriter.Create(fmt.Sprintf("%s.pfx", canonicalName))
 			if err != nil {
 				return nil, err
+			} else {
+				_, err = certWriter.Write(certPFX)
+				if err != nil {
+					return nil, err
+				}
 			}
 
-			keyWriter, err := zipWriter.Create("pfx-password.txt")
+			readmeWriter, err := zipWriter.Create("README.txt")
 			if err != nil {
 				return nil, err
-			}
-
-			_, err = keyWriter.Write([]byte(pfxPassword))
-			if err != nil {
-				return nil, err
+			} else {
+				readme := fmt.Sprintf("[PFX Password]\n%s\n", pfxPassword)
+				_, err = readmeWriter.Write([]byte(readme))
+				if err != nil {
+					return nil, err
+				}
 			}
 
 			err = zipWriter.Close()
@@ -128,37 +152,50 @@ func (s *CertificateService) DownloadArchivedFile(ctx context.Context, req *dtos
 				return nil, err
 			}
 
-			resp.FileBytes = buf.Bytes()
-			return resp, nil
+			zipBytes = buf.Bytes()
 		}
 
-	case "JKS":
+	case domain.CertificateFormatTypeJKS:
 		{
-			const jksPassword = "certimate"
+			jksAlias := "certimate"
+			if req.JksAlias != "" {
+				jksAlias = req.JksAlias
+			}
 
-			certJKS, err := xcert.TransformCertificateFromPEMToJKS(certificate.Certificate, certificate.PrivateKey, jksPassword, jksPassword, jksPassword)
+			jksKeypass := "certimate"
+			if req.JksKeypass != "" {
+				jksKeypass = req.JksKeypass
+			}
+
+			jksStorepass := "certimate"
+			if req.JksStorepass != "" {
+				jksStorepass = req.JksStorepass
+			}
+
+			certJKS, err := xcert.TransformCertificateFromPEMToJKS(certificate.Certificate, certificate.PrivateKey, jksAlias, jksKeypass, jksStorepass)
 			if err != nil {
 				return nil, err
 			}
 
-			certWriter, err := zipWriter.Create("cert.jks")
+			certWriter, err := zipWriter.Create(fmt.Sprintf("%s.jks", canonicalName))
 			if err != nil {
 				return nil, err
+			} else {
+				_, err = certWriter.Write(certJKS)
+				if err != nil {
+					return nil, err
+				}
 			}
 
-			_, err = certWriter.Write(certJKS)
+			readmeWriter, err := zipWriter.Create("README.txt")
 			if err != nil {
 				return nil, err
-			}
-
-			keyWriter, err := zipWriter.Create("jks-password.txt")
-			if err != nil {
-				return nil, err
-			}
-
-			_, err = keyWriter.Write([]byte(jksPassword))
-			if err != nil {
-				return nil, err
+			} else {
+				readme := fmt.Sprintf("[JKS Alias]\n%s\n\n[JKS Key Password]\n%s\n\n[JKS Store Password]\n%s\n", jksAlias, jksKeypass, jksStorepass)
+				_, err = readmeWriter.Write([]byte(readme))
+				if err != nil {
+					return nil, err
+				}
 			}
 
 			err = zipWriter.Close()
@@ -166,13 +203,17 @@ func (s *CertificateService) DownloadArchivedFile(ctx context.Context, req *dtos
 				return nil, err
 			}
 
-			resp.FileBytes = buf.Bytes()
-			return resp, nil
+			zipBytes = buf.Bytes()
 		}
 
 	default:
 		return nil, domain.ErrInvalidParams
 	}
+
+	resp := &dtos.CertificateDownloadResp{
+		ZipBytes: zipBytes,
+	}
+	return resp, nil
 }
 
 func (s *CertificateService) RevokeCertificate(ctx context.Context, req *dtos.CertificateRevokeReq) (*dtos.CertificateRevokeResp, error) {
@@ -181,22 +222,19 @@ func (s *CertificateService) RevokeCertificate(ctx context.Context, req *dtos.Ce
 		return nil, err
 	}
 
-	if certificate.ACMEAcctUrl == "" || certificate.ACMECertUrl == "" {
+	if certificate.ACMEAccountUrl == "" || certificate.ACMECertificateUrl == "" {
 		return nil, fmt.Errorf("could not revoke a certificate which is not issued in Certimate")
 	}
-	// if certificate.ValidityNotAfter.Before(time.Now()) {
-	// 	return nil, fmt.Errorf("could not revoke a certificate which is expired")
-	// }
 	if certificate.IsRevoked {
 		return nil, fmt.Errorf("could not revoke a certificate which is already revoked")
 	}
 
-	acmeAccount, err := s.acmeAccountRepo.GetByAcctUrl(ctx, certificate.ACMEAcctUrl)
+	acmeAccount, err := s.acmeAccountRepo.GetByCAAndAcctUrl(ctx, certificate.CA, certificate.ACMEAccountUrl)
 	if err != nil {
 		return nil, fmt.Errorf("failed to revoke certificate: could not find acme account: %w", err)
 	}
 
-	legoClient, err := certacme.NewACMEClientWithAccount(acmeAccount)
+	acmeClient, err := certacme.NewACMEClientWithAccount(acmeAccount)
 	if err != nil {
 		return nil, fmt.Errorf("failed to revoke certificate: could not initialize acme config: %w", err)
 	}
@@ -204,7 +242,7 @@ func (s *CertificateService) RevokeCertificate(ctx context.Context, req *dtos.Ce
 	revokeReq := &certacme.RevokeCertificateRequest{
 		Certificate: certificate.Certificate,
 	}
-	_, err = legoClient.RevokeCertificate(ctx, revokeReq)
+	_, err = acmeClient.RevokeCertificate(ctx, revokeReq)
 	if err != nil {
 		return nil, fmt.Errorf("failed to revoke certificate: %w", err)
 	}
@@ -218,59 +256,11 @@ func (s *CertificateService) RevokeCertificate(ctx context.Context, req *dtos.Ce
 	return &dtos.CertificateRevokeResp{}, nil
 }
 
-func (s *CertificateService) ValidateCertificate(ctx context.Context, req *dtos.CertificateValidateCertificateReq) (*dtos.CertificateValidateCertificateResp, error) {
-	certX509, err := xcert.ParseCertificateFromPEM(req.Certificate)
-	if err != nil {
-		return nil, err
-	} else if certX509.NotAfter.Before(time.Now()) {
-		return nil, fmt.Errorf("certificate has expired at %s", certX509.NotAfter.UTC().Format(time.RFC3339))
-	}
-
-	return &dtos.CertificateValidateCertificateResp{
-		IsValid: true,
-		Domains: strings.Join(certX509.DNSNames, ";"),
-	}, nil
-}
-
-func (s *CertificateService) ValidatePrivateKey(ctx context.Context, req *dtos.CertificateValidatePrivateKeyReq) (*dtos.CertificateValidatePrivateKeyResp, error) {
-	privkey, err := xcert.ParsePrivateKeyFromPEM(req.PrivateKey)
-	if err != nil {
-		return nil, err
-	}
-
-	var keyAlgorithm string
-	privkeyAlg, privkeySize, _ := xcryptokey.GetPrivateKeyAlgorithm(privkey)
-	switch privkeyAlg {
-	case x509.RSA:
-		keyAlgorithm = fmt.Sprintf("RSA%d", privkeySize)
-	case x509.ECDSA:
-		keyAlgorithm = fmt.Sprintf("EC%d", privkeySize)
-	case x509.Ed25519:
-		keyAlgorithm = "Ed25519"
-	}
-
-	return &dtos.CertificateValidatePrivateKeyResp{
-		IsValid:      true,
-		KeyAlgorithm: keyAlgorithm,
-	}, nil
-}
-
 func (s *CertificateService) cleanupExpiredCertificates(ctx context.Context) error {
-	settings, err := s.settingsRepo.GetByName(ctx, domain.SettingsNamePersistence)
-	if err != nil {
-		if errors.Is(err, domain.ErrRecordNotFound) {
-			return nil
-		}
-
-		app.GetLogger().Error("failed to get persistence settings", slog.Any("error", err))
-		return err
-	}
-
-	persistenceSettings := settings.Content.AsPersistence()
-	if persistenceSettings.CertificatesRetentionMaxDays != 0 {
-		ret, err := s.certificateRepo.DeleteWhere(
-			context.Background(),
-			dbx.NewExp(fmt.Sprintf("validityNotAfter<DATETIME('now', '-%d days')", persistenceSettings.CertificatesRetentionMaxDays)),
+	globalSettingsForPersistence := settings.GetGlobalSettingsForPersistence()
+	if globalSettingsForPersistence.CertificatesRetentionMaxDays != 0 {
+		ret, err := s.certificateRepo.DeleteWithExprs(ctx,
+			dbx.NewExp(fmt.Sprintf("validityNotAfter<DATETIME('now', '-%d days')", globalSettingsForPersistence.CertificatesRetentionMaxDays)),
 		)
 		if err != nil {
 			app.GetLogger().Error("failed to delete expired certificates", slog.Any("error", err))
