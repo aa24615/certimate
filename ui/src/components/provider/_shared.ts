@@ -6,11 +6,11 @@ import { type SelectProps } from "antd";
 
 import { useZustandShallowSelector } from "@/hooks";
 import { useAccessesStore } from "@/stores/access";
+import { matchSearchString } from "@/utils/search";
 
 type Provider = { type: string; name: string };
 
-export interface SharedSelectProps<T extends Provider>
-  extends Omit<SelectProps, "filterOption" | "filterSort" | "labelRender" | "options" | "optionFilterProp" | "optionLabelProp" | "optionRender"> {
+export interface SharedSelectProps<T extends Provider> extends Omit<SelectProps, "labelRender" | "options" | "optionLabelProp" | "optionRender"> {
   className?: string;
   style?: React.CSSProperties;
   onFilter?: (value: string, option: T) => boolean;
@@ -26,7 +26,9 @@ export const useSelectDataSource = <T extends Provider>({
   deps?: React.DependencyList;
 }) => {
   const { accesses, fetchAccesses } = useAccessesStore(useZustandShallowSelector(["accesses", "fetchAccesses"]));
-  useMount(() => fetchAccesses(false));
+  useMount(() => {
+    fetchAccesses(false);
+  });
 
   const filteredDataSource = useMemo(() => {
     return dataSource.filter((provider) => {
@@ -66,8 +68,7 @@ export const useSelectDataSource = <T extends Provider>({
 export interface SharedPickerProps<T extends Provider> {
   className?: string;
   style?: React.CSSProperties;
-  autoFocus?: boolean;
-  gap?: number | "small" | "middle" | "large";
+  gap?: number | "small" | "medium" | "large";
   placeholder?: string;
   showSearch?: boolean;
   onFilter?: (value: string, option: T) => boolean;
@@ -82,7 +83,7 @@ export const usePickerWrapperCols = (width: number) => {
     const wWidth = wrapperSize?.width ?? document.body.clientWidth - 256;
     const wCols = Math.floor(wWidth / width);
     return Math.min(9, Math.max(1, wCols));
-  }, [wrapperSize, width]);
+  }, [wrapperSize?.width, width]);
 
   return {
     wrapperElRef,
@@ -104,7 +105,9 @@ export const usePickerDataSource = <T extends Provider>({
   const { t } = useTranslation();
 
   const { accesses, fetchAccesses } = useAccessesStore(useZustandShallowSelector(["accesses", "fetchAccesses"]));
-  useMount(() => fetchAccesses(false));
+  useMount(() => {
+    fetchAccesses(false);
+  });
 
   const filteredDataSource = useMemo(() => {
     return dataSource
@@ -120,8 +123,7 @@ export const usePickerDataSource = <T extends Provider>({
       })
       .filter((provider) => {
         if (keyword) {
-          const value = keyword.toLowerCase();
-          return provider.type.toLowerCase().includes(value) || t(provider.name).toLowerCase().includes(value);
+          return matchSearchString(keyword, provider.type) || matchSearchString(keyword, t(provider.name));
         }
 
         return true;

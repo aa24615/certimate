@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { IconBrowserShare, IconCertificate, IconDots, IconExternalLink, IconReload, IconShieldCancel, IconTrash } from "@tabler/icons-react";
-import { useRequest } from "ahooks";
+import { useMount, useRequest } from "ahooks";
 import { App, Button, Dropdown, Input, Segmented, Skeleton, Table, type TableProps, Typography, theme } from "antd";
 import dayjs from "dayjs";
 import { ClientResponseError } from "pocketbase";
@@ -12,11 +12,10 @@ import CertificateDetailDrawer from "@/components/certificate/CertificateDetailD
 import Empty from "@/components/Empty";
 import Show from "@/components/Show";
 import { CERTIFICATE_SOURCES, type CertificateModel } from "@/domain/certificate";
-import { SETTINGS_NAMES } from "@/domain/settings";
-import { useAppSettings } from "@/hooks";
+import { useAppSettings, useZustandShallowSelector } from "@/hooks";
 import { get as getCertificate, list as listCertificates, remove as removeCertificate } from "@/repository/certificate";
-import { get as getSettings } from "@/repository/settings";
-import { getErrMsg } from "@/utils/error";
+import { usePersistenceSettingsStore } from "@/stores/settings";
+import { unwrapErrMsg } from "@/utils/error";
 
 const CertificateList = () => {
   const navigate = useNavigate();
@@ -30,7 +29,15 @@ const CertificateList = () => {
 
   const { appSettings: globalAppSettings } = useAppSettings();
 
-  const [expiryThreshold, setExpiryThreshold] = useState(0);
+  const { settings: persistenceSettings, loadSettings: loadPersistenceSettings } = usePersistenceSettingsStore(
+    useZustandShallowSelector(["settings", "loadSettings"])
+  );
+  useMount(() => loadPersistenceSettings(false));
+
+  const [expiryThreshold, setExpiryThreshold] = useState(() => persistenceSettings.certificatesWarningDaysBeforeExpire || 0);
+  useEffect(() => {
+    setExpiryThreshold(persistenceSettings.certificatesWarningDaysBeforeExpire || 0);
+  }, [persistenceSettings.certificatesWarningDaysBeforeExpire]);
 
   const [filters, setFilters] = useState<Record<string, unknown>>(() => {
     return {
@@ -50,8 +57,10 @@ const CertificateList = () => {
   const tableColumns: TableProps<CertificateModel>["columns"] = [
     {
       key: "name",
-      title: t("certificate.props.subject_alt_names"),
-      render: (_, record) => <Typography.Text delete={record.isRevoked}>{record.subjectAltNames}</Typography.Text>,
+      title: t("certificate.props.name"),
+      render: (_, record) => {
+        return <Typography.Text delete={record.isRevoked}>{record.subjectAltNames.split(";").join("; ")}</Typography.Text>;
+      },
     },
     {
       key: "validity",
@@ -59,7 +68,7 @@ const CertificateList = () => {
       sorter: true,
       sortOrder: sorter.columnKey === "validity" ? sorter.order : void 0,
       render: (_, record) => {
-        const total = dayjs(record.validityNotAfter).diff(dayjs(record.created), "d") + 1;
+        const total = dayjs(record.validityNotAfter).diff(dayjs(record.validityNotBefore), "d") + 1;
         const isRevoked = record.isRevoked;
         const isExpired = dayjs().isAfter(dayjs(record.validityNotAfter));
         const leftHours = dayjs(record.validityNotAfter).diff(dayjs(), "h");
@@ -101,7 +110,10 @@ const CertificateList = () => {
       render: (_, record) => (
         <div className="flex max-w-full flex-col gap-1 truncate">
           <Typography.Text ellipsis>{record.issuerOrg || "\u00A0"}</Typography.Text>
-          <Typography.Text ellipsis>{record.keyAlgorithm || "\u00A0"}</Typography.Text>
+          <Typography.Text className="space-x-2" ellipsis>
+            <span>{record.keyAlgorithm || "\u00A0"}</span>
+            <span>{record.validationPolicy}</span>
+          </Typography.Text>
         </div>
       ),
     },
@@ -123,7 +135,7 @@ const CertificateList = () => {
                 }
               }}
             >
-              {record.expand?.workflowRef?.name ?? <span className="font-mono">{t(`#${workflowId}`)}</span>}
+              {record.expand?.workflowRef?.name ?? <span className="font-mono">{`#${workflowId}`}</span>}
             </Typography.Link>
           </div>
         );
@@ -251,7 +263,7 @@ const CertificateList = () => {
       });
     },
     {
-      refreshDeps: [filters, sorter, page, pageSize],
+      refreshDeps: [expiryThreshold, filters, sorter, page, pageSize],
       onBefore: async () => {
         setSearchParams((prev) => {
           if (filters["keyword"]) {
@@ -271,11 +283,6 @@ const CertificateList = () => {
 
           return prev;
         });
-
-        if (expiryThreshold === 0) {
-          const settings = await getSettings(SETTINGS_NAMES.PERSISTENCE);
-          setExpiryThreshold(settings?.content?.certificatesWarningDaysBeforeExpire ?? 0);
-        }
       },
       onSuccess: (res) => {
         setTableData(res.items);
@@ -288,7 +295,7 @@ const CertificateList = () => {
         }
 
         console.error(err);
-        notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+        notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
 
         throw err;
       },
@@ -341,7 +348,7 @@ const CertificateList = () => {
           }
         } catch (err) {
           console.error(err);
-          notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+          notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
         }
       },
     });
@@ -369,7 +376,7 @@ const CertificateList = () => {
           }
         } catch (err) {
           console.error(err);
-          notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+          notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
         }
       },
     });
@@ -401,7 +408,7 @@ const CertificateList = () => {
           }
         } catch (err) {
           console.error(err);
-          notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+          notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
         }
       },
     });
@@ -410,8 +417,8 @@ const CertificateList = () => {
   return (
     <div className="px-6 py-4">
       <div className="container">
-        <h1>{t("certificate.page.title")}</h1>
-        <p className="text-base text-gray-500">{t("certificate.page.subtitle")}</p>
+        <h1>{t("certificate.page.heading")}</h1>
+        <p className="text-base text-gray-500">{t("certificate.page.subheading")}</p>
       </div>
 
       <div className="container">
@@ -437,7 +444,7 @@ const CertificateList = () => {
                 className="text-sm placeholder:text-sm"
                 allowClear
                 defaultValue={filters["keyword"] as string}
-                placeholder={t("certificate.search.placeholder")}
+                placeholder={t("certificate.action.search.input.placeholder")}
                 size="large"
                 onSearch={handleSearch}
               />
@@ -460,8 +467,8 @@ const CertificateList = () => {
               ) : (
                 <Empty
                   className="py-24"
-                  title={t("certificate.nodata.title")}
-                  description={loadError ? getErrMsg(loadError) : t("certificate.nodata.description")}
+                  title={loadError ? t("common.text.nodata_failed") : t("certificate.text.nodata")}
+                  description={loadError ? unwrapErrMsg(loadError) : t("certificate.text.nodata_description")}
                   icon={<IconCertificate size={24} />}
                   extra={
                     loadError ? (
@@ -470,7 +477,7 @@ const CertificateList = () => {
                       </Button>
                     ) : (
                       <Button icon={<IconExternalLink size="1.25em" />} type="primary" onClick={() => navigate("/workflows")}>
-                        {t("certificate.nodata.button")}
+                        {t("certificate.text.nodata_button")}
                       </Button>
                     )
                   }

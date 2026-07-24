@@ -1,13 +1,14 @@
 ﻿import { useEffect, useMemo } from "react";
 import { getI18n, useTranslation } from "react-i18next";
 import { type FlowNodeEntity } from "@flowgram.ai/fixed-layout-editor";
-import { IconPlus } from "@tabler/icons-react";
-import { type AnchorProps, Button, Divider, Flex, Form, type FormInstance, Input, Switch, Typography } from "antd";
+import { IconChevronDown, IconPlus } from "@tabler/icons-react";
+import { type AnchorProps, Button, Divider, Form, type FormInstance, Input, Switch, Typography } from "antd";
 import { createSchemaFieldRule } from "antd-zod";
 import { z } from "zod";
 
 import AccessEditDrawer from "@/components/access/AccessEditDrawer";
 import AccessSelect from "@/components/access/AccessSelect";
+import PresetNotifyTemplatesPopselect from "@/components/preset/PresetNotifyTemplatesPopselect";
 import NotificationProviderPicker from "@/components/provider/NotificationProviderPicker";
 import NotificationProviderSelect from "@/components/provider/NotificationProviderSelect";
 import Show from "@/components/Show";
@@ -52,8 +53,8 @@ const BizNotifyNodeConfigForm = ({ node, ...props }: BizNotifyNodeConfigFormProp
     initialValues: initialValues ?? getInitialValues(),
   });
 
-  const fieldProvider = Form.useWatch<string>("provider", { form: formInst, preserve: true });
-  const fieldProviderAccessId = Form.useWatch<string>("providerAccessId", { form: formInst, preserve: true });
+  const fieldProvider = Form.useWatch("provider", { form: formInst, preserve: true });
+  const fieldProviderAccessId = Form.useWatch("providerAccessId", { form: formInst, preserve: true });
 
   const renderNestedFieldProviderComponent = BizNotifyNodeConfigFieldsProvider.useComponent(fieldProvider, {});
 
@@ -82,7 +83,7 @@ const BizNotifyNodeConfigForm = ({ node, ...props }: BizNotifyNodeConfigFormProp
   };
 
   const handleProviderSelect = (value?: string | undefined) => {
-    // 切换通知渠道时重置表单，避免其他通知渠道的配置字段影响当前通知渠道
+    // 切换通知渠道时重置表单，避免其他通知渠道的配置字段残留
     if (initialValues?.provider === value) {
       formInst.setFieldValue("providerAccessId", void 0);
       formInst.resetFields(["providerConfig"]);
@@ -97,7 +98,6 @@ const BizNotifyNodeConfigForm = ({ node, ...props }: BizNotifyNodeConfigFormProp
       <Form {...formProps} clearOnDestroy={true} form={formInst} layout="vertical" preserve={false} scrollToFirstError>
         <Show when={!fieldProvider}>
           <NotificationProviderPicker
-            autoFocus
             placeholder={t("workflow_node.notify.form.provider.search.placeholder")}
             showAvailability
             showSearch
@@ -111,8 +111,26 @@ const BizNotifyNodeConfigForm = ({ node, ...props }: BizNotifyNodeConfigFormProp
               <Input placeholder={t("workflow_node.notify.form.subject.placeholder")} />
             </Form.Item>
 
-            <Form.Item name="message" label={t("workflow_node.notify.form.message.label")} rules={[formRule]}>
-              <Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} placeholder={t("workflow_node.notify.form.message.placeholder")} />
+            <Form.Item label={t("workflow_node.notify.form.message.label")}>
+              <div className="absolute -top-1.5 right-0 -translate-y-full">
+                <PresetNotifyTemplatesPopselect
+                  trigger={["click"]}
+                  onSelect={(_, template) => {
+                    if (template) {
+                      formInst.setFieldValue("subject", template.subject);
+                      formInst.setFieldValue("message", template.message);
+                    }
+                  }}
+                >
+                  <Button size="small" type="link">
+                    {t("preset.dropdown.notification.button")}
+                    <IconChevronDown size="1.25em" />
+                  </Button>
+                </PresetNotifyTemplatesPopselect>
+              </div>
+              <Form.Item name="message" noStyle rules={[formRule]}>
+                <Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} placeholder={t("workflow_node.notify.form.message.placeholder")} />
+              </Form.Item>
             </Form.Item>
 
             <Form.Item>
@@ -140,7 +158,7 @@ const BizNotifyNodeConfigForm = ({ node, ...props }: BizNotifyNodeConfigFormProp
             </Form.Item>
 
             <Form.Item label={t("workflow_node.notify.form.provider_access.label")}>
-              <div className="absolute -top-[6px] right-0 -translate-y-full">
+              <div className="absolute -top-1.5 right-0 -translate-y-full">
                 <AccessEditDrawer
                   data={{ provider: notificationProvidersMap.get(fieldProvider!)?.provider }}
                   mode="create"
@@ -181,16 +199,16 @@ const BizNotifyNodeConfigForm = ({ node, ...props }: BizNotifyNodeConfigFormProp
             </Divider>
 
             <Form.Item label={t("workflow_node.notify.form.skip_on_all_prev_skipped.label")}>
-              <Flex align="center" gap={8} wrap="wrap">
-                <div>{t("workflow_node.notify.form.skip_on_all_prev_skipped.prefix")}</div>
+              <span className="me-2 inline-block">{t("workflow_node.notify.form.skip_on_all_prev_skipped.prefix")}</span>
+              <span className="inline-block">
                 <Form.Item name="skipOnAllPrevSkipped" noStyle rules={[formRule]}>
                   <Switch
                     checkedChildren={t("workflow_node.notify.form.skip_on_all_prev_skipped.switch.on")}
                     unCheckedChildren={t("workflow_node.notify.form.skip_on_all_prev_skipped.switch.off")}
                   />
                 </Form.Item>
-                <div>{t("workflow_node.notify.form.skip_on_all_prev_skipped.suffix")}</div>
-              </Flex>
+              </span>
+              <span className="ms-2 inline-block">{t("workflow_node.notify.form.skip_on_all_prev_skipped.suffix")}</span>
             </Form.Item>
           </div>
         </div>
@@ -218,13 +236,13 @@ const getInitialValues = (): Nullish<z.infer<ReturnType<typeof getSchema>>> => {
 };
 
 const getSchema = ({ i18n = getI18n() }: { i18n?: ReturnType<typeof getI18n> }) => {
-  const { t } = i18n;
+  const { t: _ } = i18n;
 
   return z.object({
-    subject: z.string().nonempty(t("workflow_node.notify.form.subject.placeholder")),
-    message: z.string().nonempty(t("workflow_node.notify.form.message.placeholder")),
-    provider: z.string(t("workflow_node.notify.form.provider.placeholder")).nonempty(t("workflow_node.notify.form.provider.placeholder")),
-    providerAccessId: z.string(t("workflow_node.notify.form.provider_access.placeholder")).nonempty(t("workflow_node.notify.form.provider_access.placeholder")),
+    subject: z.string().nonempty(),
+    message: z.string().nonempty(),
+    provider: z.string().nonempty(),
+    providerAccessId: z.string().nonempty(),
     providerConfig: z.any().nullish(),
     skipOnAllPrevSkipped: z.boolean().nullish(),
   });

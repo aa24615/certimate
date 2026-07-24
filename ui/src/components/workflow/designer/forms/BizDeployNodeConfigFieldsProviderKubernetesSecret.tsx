@@ -3,7 +3,7 @@ import { Form, Input } from "antd";
 import { createSchemaFieldRule } from "antd-zod";
 import { z } from "zod";
 
-import CodeInput from "@/components/CodeInput";
+import CodeTextInput from "@/components/CodeTextInput";
 
 import { useFormNestedFieldsContext } from "./_context";
 
@@ -65,16 +65,6 @@ const BizDeployNodeConfigFieldsProviderKubernetesSecret = () => {
       </Form.Item>
 
       <Form.Item
-        name={[parentNamePath, "secretDataKeyForCrt"]}
-        initialValue={initialValues.secretDataKeyForCrt}
-        label={t("workflow_node.deploy.form.k8s_secret_data_key_for_crt.label")}
-        rules={[formRule]}
-        tooltip={<span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.k8s_secret_data_key_for_crt.tooltip") }}></span>}
-      >
-        <Input placeholder={t("workflow_node.deploy.form.k8s_secret_data_key_for_crt.placeholder")} />
-      </Form.Item>
-
-      <Form.Item
         name={[parentNamePath, "secretDataKeyForKey"]}
         initialValue={initialValues.secretDataKeyForKey}
         label={t("workflow_node.deploy.form.k8s_secret_data_key_for_key.label")}
@@ -85,6 +75,36 @@ const BizDeployNodeConfigFieldsProviderKubernetesSecret = () => {
       </Form.Item>
 
       <Form.Item
+        name={[parentNamePath, "secretDataKeyForCrt"]}
+        initialValue={initialValues.secretDataKeyForCrt}
+        label={t("workflow_node.deploy.form.k8s_secret_data_key_for_crt.label")}
+        rules={[formRule]}
+        tooltip={<span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.k8s_secret_data_key_for_crt.tooltip") }}></span>}
+      >
+        <Input placeholder={t("workflow_node.deploy.form.k8s_secret_data_key_for_crt.placeholder")} />
+      </Form.Item>
+
+      <Form.Item
+        name={[parentNamePath, "secretDataKeyForCrtOnlyServer"]}
+        initialValue={initialValues.secretDataKeyForCrtOnlyServer}
+        label={t("workflow_node.deploy.form.k8s_secret_data_key_for_servercrt.label")}
+        extra={t("workflow_node.deploy.form.k8s_secret_data_key_for_servercrt.help")}
+        rules={[formRule]}
+      >
+        <Input allowClear placeholder={t("workflow_node.deploy.form.k8s_secret_data_key_for_servercrt.placeholder")} />
+      </Form.Item>
+
+      <Form.Item
+        name={[parentNamePath, "secretDataKeyForCrtOnlyIntermedia"]}
+        initialValue={initialValues.secretDataKeyForCrtOnlyIntermedia}
+        label={t("workflow_node.deploy.form.k8s_secret_data_key_for_intermediacrt.label")}
+        extra={t("workflow_node.deploy.form.k8s_secret_data_key_for_intermediacrt.help")}
+        rules={[formRule]}
+      >
+        <Input allowClear placeholder={t("workflow_node.deploy.form.k8s_secret_data_key_for_intermediacrt.placeholder")} />
+      </Form.Item>
+
+      <Form.Item
         name={[parentNamePath, "secretAnnotations"]}
         initialValue={initialValues.secretAnnotations}
         label={t("workflow_node.deploy.form.k8s_secret_annotations.label")}
@@ -92,7 +112,8 @@ const BizDeployNodeConfigFieldsProviderKubernetesSecret = () => {
         rules={[formRule]}
         tooltip={<span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.k8s_secret_annotations.tooltip") }}></span>}
       >
-        <CodeInput
+        <CodeTextInput
+          lineWrapping={false}
           height="auto"
           minHeight="64px"
           maxHeight="256px"
@@ -109,7 +130,8 @@ const BizDeployNodeConfigFieldsProviderKubernetesSecret = () => {
         rules={[formRule]}
         tooltip={<span dangerouslySetInnerHTML={{ __html: t("workflow_node.deploy.form.k8s_secret_labels.tooltip") }}></span>}
       >
-        <CodeInput
+        <CodeTextInput
+          lineWrapping={false}
           height="auto"
           minHeight="64px"
           maxHeight="256px"
@@ -134,11 +156,13 @@ const getSchema = ({ i18n = getI18n() }: { i18n?: ReturnType<typeof getI18n> }) 
   const { t } = i18n;
 
   return z.object({
-    namespace: z.string().nonempty(t("workflow_node.deploy.form.k8s_namespace.placeholder")),
-    secretName: z.string().nonempty(t("workflow_node.deploy.form.k8s_secret_name.placeholder")),
-    secretType: z.string().nonempty(t("workflow_node.deploy.form.k8s_secret_type.placeholder")),
-    secretDataKeyForCrt: z.string().nonempty(t("workflow_node.deploy.form.k8s_secret_data_key_for_crt.placeholder")),
-    secretDataKeyForKey: z.string().nonempty(t("workflow_node.deploy.form.k8s_secret_data_key_for_key.placeholder")),
+    namespace: z.string().nonempty(),
+    secretName: z.string().nonempty(),
+    secretType: z.string().nonempty(),
+    secretDataKeyForCrt: z.string().nonempty(),
+    secretDataKeyForKey: z.string().nonempty(),
+    secretDataKeyForCrtOnlyServer: z.string().nullish(),
+    secretDataKeyForCrtOnlyIntermedia: z.string().nullish(),
     secretAnnotations: z
       .string()
       .nullish()

@@ -2,24 +2,25 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
+	"time"
 
-	"github.com/go-acme/lego/v4/lego"
-	legolog "github.com/go-acme/lego/v4/log"
+	"github.com/go-acme/lego/v5/lego"
+	"github.com/go-acme/lego/v5/log"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/spf13/cobra"
 
 	"github.com/certimate-go/certimate/internal/certacme"
 	"github.com/certimate-go/certimate/internal/tools/mproc"
+	"github.com/certimate-go/certimate/pkg/logging"
 )
 
 func NewInternalCommand(app core.App) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "intercmd",
-		Short: "[INTERNAL] Internal dedicated for Certimate",
+		Short: "[RESERVED] PLEASE DO NOT USE!",
 	}
 
 	command.AddCommand(internalCertApplyCommand(app))
@@ -27,20 +28,49 @@ func NewInternalCommand(app core.App) *cobra.Command {
 	return command
 }
 
-func internalCertApplyCommand(app core.App) *cobra.Command {
+func internalCertApplyCommand(_ core.App) *cobra.Command {
 	var flagInput string
 	var flagOutput string
 	var flagError string
 	var flagEncryptionKey string
 
+	hookStdLog := func(namespace string) *slog.Logger {
+		jHdr := slog.NewJSONHandler(os.Stdout, nil)
+		nHdr := logging.NewNamedHandler(jHdr, namespace)
+		hHdr := logging.NewHookHandler(nil, &logging.HookHandlerOptions{
+			WriteFunc: func(ctx context.Context, record logging.Record) error {
+				copy := slog.NewRecord(record.Time, record.Level, record.Message, record.PC)
+
+				record.Attrs(func(a slog.Attr) bool {
+					if a.Value.Kind() == slog.KindDuration {
+						a = log.DurationAttr(a.Key, a.Value.Duration())
+					} else if a.Value.Kind() == slog.KindAny && a.Value.Any() != nil {
+						if d, ok := a.Value.Any().(time.Duration); ok {
+							a = log.DurationAttr(a.Key, d)
+						}
+					}
+
+					copy.AddAttrs(a)
+					return true
+				})
+
+				nHdr.Handle(ctx, copy)
+				return nil
+			},
+		})
+		return slog.New(hHdr)
+	}
+
 	command := &cobra.Command{
 		Use:          "certapply",
-		Example:      "internal certapply --in ./in.file --out ./out.file --enckey aeskey",
+		Example:      "internal certapply --mprocIn ./in.file --mprocOut ./out.file --mprocSecret aeskey",
 		SilenceUsage: true,
 		Run: func(cmd *cobra.Command, args []string) {
 			type InData struct {
-				Account *certacme.ACMEAccount              `json:"account,omitempty"`
 				Request *certacme.ObtainCertificateRequest `json:"request,omitempty"`
+
+				LegoAccount         *certacme.ACMEAccount   `json:"legoAccount,omitempty"`
+				LegoCertifierConfig *lego.CertificateConfig `json:"legoCertifierConfig,omitempty"`
 			}
 
 			type OutData struct {
@@ -48,21 +78,23 @@ func internalCertApplyCommand(app core.App) *cobra.Command {
 			}
 
 			mreceiver := mproc.NewReceiver(func(ctx context.Context, params *InData) (*OutData, error) {
-				if params.Account == nil {
-					return nil, errors.New("illegal params")
+				if params.LegoAccount == nil {
+					return nil, fmt.Errorf("illegal params")
 				}
 				if params.Request == nil {
-					return nil, errors.New("illegal params")
+					return nil, fmt.Errorf("illegal params")
 				}
 
-				// redirect to stdout, remove datetime prefix
-				// so that the logger can split logs correctly
+				// set lego logger to a wrapped JSON handler,
+				// so that the logger can parse logs correctly.
 				// see: /internal/tools/mproc/sender.go
-				legolog.Logger = log.New(os.Stdout, "", 0)
+				log.SetDefault(hookStdLog("go-acme/lego"))
 
-				client, err := certacme.NewACMEClientWithAccount(params.Account, func(c *lego.Config) error {
-					c.UserAgent = "certimate"
-					c.Certificate.KeyType = params.Request.PrivateKeyType
+				client, err := certacme.NewACMEClientWithAccount(params.LegoAccount, func(legoCfg *lego.Config) error {
+					if params.LegoCertifierConfig != nil {
+						legoCfg.Certificate = *params.LegoCertifierConfig
+					}
+
 					return nil
 				})
 				if err != nil {
@@ -84,10 +116,10 @@ func internalCertApplyCommand(app core.App) *cobra.Command {
 		},
 	}
 
-	command.PersistentFlags().StringVar(&flagInput, "in", "", "")
-	command.PersistentFlags().StringVar(&flagOutput, "out", "", "")
-	command.PersistentFlags().StringVar(&flagError, "err", "", "")
-	command.PersistentFlags().StringVar(&flagEncryptionKey, "enckey", "", "")
+	command.PersistentFlags().StringVar(&flagInput, "mprocIn", "", "")
+	command.PersistentFlags().StringVar(&flagOutput, "mprocOut", "", "")
+	command.PersistentFlags().StringVar(&flagError, "mprocErr", "", "")
+	command.PersistentFlags().StringVar(&flagEncryptionKey, "mprocSecret", "", "")
 
 	return command
 }

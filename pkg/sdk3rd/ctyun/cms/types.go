@@ -6,14 +6,14 @@ import (
 	"strconv"
 )
 
-type apiResponse interface {
+type sdkResponse interface {
 	GetStatusCode() string
 	GetMessage() string
 	GetError() string
 	GetErrorMessage() string
 }
 
-type apiResponseBase struct {
+type sdkResponseBase struct {
 	StatusCode   json.RawMessage `json:"statusCode,omitempty"`
 	Message      *string         `json:"message,omitempty"`
 	Error        *string         `json:"error,omitempty"`
@@ -21,7 +21,7 @@ type apiResponseBase struct {
 	RequestId    *string         `json:"requestId,omitempty"`
 }
 
-func (r *apiResponseBase) GetStatusCode() string {
+func (r *sdkResponseBase) GetStatusCode() string {
 	if r.StatusCode == nil {
 		return ""
 	}
@@ -44,7 +44,7 @@ func (r *apiResponseBase) GetStatusCode() string {
 	}
 }
 
-func (r *apiResponseBase) GetMessage() string {
+func (r *sdkResponseBase) GetMessage() string {
 	if r.Message == nil {
 		return ""
 	}
@@ -52,7 +52,7 @@ func (r *apiResponseBase) GetMessage() string {
 	return *r.Message
 }
 
-func (r *apiResponseBase) GetError() string {
+func (r *sdkResponseBase) GetError() string {
 	if r.Error == nil {
 		return ""
 	}
@@ -60,7 +60,7 @@ func (r *apiResponseBase) GetError() string {
 	return *r.Error
 }
 
-func (r *apiResponseBase) GetErrorMessage() string {
+func (r *sdkResponseBase) GetErrorMessage() string {
 	if r.ErrorMessage == nil {
 		return ""
 	}
@@ -68,27 +68,4 @@ func (r *apiResponseBase) GetErrorMessage() string {
 	return *r.ErrorMessage
 }
 
-var _ apiResponse = (*apiResponseBase)(nil)
-
-type CertificateRecord struct {
-	Id                  string `json:"id"`
-	Origin              string `json:"origin"`
-	Type                string `json:"type"`
-	ResourceId          string `json:"resourceId"`
-	ResourceType        string `json:"resourceType"`
-	CertificateId       string `json:"certificateId"`
-	CertificateMode     string `json:"certificateMode"`
-	Name                string `json:"name"`
-	Status              string `json:"status"`
-	DetailStatus        string `json:"detailStatus"`
-	ManagedStatus       string `json:"managedStatus"`
-	Fingerprint         string `json:"fingerprint"`
-	IssueTime           string `json:"issueTime"`
-	ExpireTime          string `json:"expireTime"`
-	DomainType          string `json:"domainType"`
-	DomainName          string `json:"domainName"`
-	EncryptionStandard  string `json:"encryptionStandard"`
-	EncryptionAlgorithm string `json:"encryptionAlgorithm"`
-	CreateTime          string `json:"createTime"`
-	UpdateTime          string `json:"updateTime"`
-}
+var _ sdkResponse = (*sdkResponseBase)(nil)

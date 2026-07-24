@@ -1,14 +1,14 @@
 package rfc2136
 
 import (
-	"errors"
+	"fmt"
 	"net"
 	"strconv"
 	"time"
 
-	"github.com/go-acme/lego/v4/providers/dns/rfc2136"
+	"github.com/go-acme/lego/v5/providers/dns/dnsupdate"
 
-	"github.com/certimate-go/certimate/pkg/core/certifier"
+	"github.com/certimate-go/certimate/pkg/core"
 )
 
 type ChallengerConfig struct {
@@ -17,13 +17,16 @@ type ChallengerConfig struct {
 	TsigAlgorithm         string `json:"tsigAlgorithm,omitempty"`
 	TsigKey               string `json:"tsigKey,omitempty"`
 	TsigSecret            string `json:"tsigSecret,omitempty"`
+	TsigGssRealm          string `json:"tsigGssRealm,omitempty"`
+	TsigGssUsername       string `json:"tsigGssUsername,omitempty"`
+	TsigGssPassword       string `json:"tsigGssPassword,omitempty"`
 	DnsPropagationTimeout int    `json:"dnsPropagationTimeout,omitempty"`
 	DnsTTL                int    `json:"dnsTTL,omitempty"`
 }
 
-func NewChallenger(config *ChallengerConfig) (certifier.ACMEChallenger, error) {
+func NewChallenger(config *ChallengerConfig) (core.ACMEChallenger, error) {
 	if config == nil {
-		return nil, errors.New("the configuration of the acme challenge provider is nil")
+		return nil, fmt.Errorf("the configuration of the acme challenge provider is nil")
 	}
 
 	if config.Port == 0 {
@@ -34,11 +37,15 @@ func NewChallenger(config *ChallengerConfig) (certifier.ACMEChallenger, error) {
 		config.TsigAlgorithm = "hmac-sha1."
 	}
 
-	providerConfig := rfc2136.NewDefaultConfig()
+	providerConfig := dnsupdate.NewDefaultConfig()
 	providerConfig.Nameserver = net.JoinHostPort(config.Host, strconv.Itoa(int(config.Port)))
 	providerConfig.TSIGAlgorithm = config.TsigAlgorithm
 	providerConfig.TSIGKey = config.TsigKey
 	providerConfig.TSIGSecret = config.TsigSecret
+	providerConfig.TSIGGSSRealm = config.TsigGssRealm
+	providerConfig.TSIGGSSUsername = config.TsigGssUsername
+	providerConfig.TSIGGSSPassword = config.TsigGssPassword
+	providerConfig.TSIGGSSKeytabFile = ""
 	if config.DnsPropagationTimeout != 0 {
 		providerConfig.PropagationTimeout = time.Duration(config.DnsPropagationTimeout) * time.Second
 	}
@@ -46,7 +53,7 @@ func NewChallenger(config *ChallengerConfig) (certifier.ACMEChallenger, error) {
 		providerConfig.TTL = config.DnsTTL
 	}
 
-	provider, err := rfc2136.NewDNSProviderConfig(providerConfig)
+	provider, err := dnsupdate.NewDNSProviderConfig(providerConfig)
 	if err != nil {
 		return nil, err
 	}

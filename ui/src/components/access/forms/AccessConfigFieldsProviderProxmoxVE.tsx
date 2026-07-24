@@ -23,7 +23,7 @@ const AccessConfigFormFieldsProviderProxmoxVE = () => {
         label={t("access.form.proxmoxve_server_url.label")}
         rules={[formRule]}
       >
-        <Input placeholder={t("access.form.proxmoxve_server_url.placeholder")} />
+        <Input type="url" placeholder={t("access.form.proxmoxve_server_url.placeholder")} />
       </Form.Item>
 
       <Form.Item
@@ -52,10 +52,7 @@ const AccessConfigFormFieldsProviderProxmoxVE = () => {
         label={t("access.form.shared_allow_insecure_conns.label")}
         rules={[formRule]}
       >
-        <Switch
-          checkedChildren={t("access.form.shared_allow_insecure_conns.switch.on")}
-          unCheckedChildren={t("access.form.shared_allow_insecure_conns.switch.off")}
-        />
+        <Switch />
       </Form.Item>
     </>
   );
@@ -69,11 +66,11 @@ const getInitialValues = (): Nullish<z.infer<ReturnType<typeof getSchema>>> => {
 };
 
 const getSchema = ({ i18n = getI18n() }: { i18n: ReturnType<typeof getI18n> }) => {
-  const { t } = i18n;
+  const { t: _ } = i18n;
 
   return z.object({
-    serverUrl: z.url(t("common.errmsg.url_invalid")),
-    apiToken: z.string().nonempty(t("access.form.proxmoxve_api_token.placeholder")),
+    serverUrl: z.url({ protocol: z.core.regexes.httpProtocol }),
+    apiToken: z.string().nonempty(),
     apiTokenSecret: z.string().nullish(),
     allowInsecureConnections: z.boolean().nullish(),
   });

@@ -17,6 +17,7 @@ import (
 	"github.com/certimate-go/certimate/internal/app"
 	"github.com/certimate-go/certimate/internal/rest/routes"
 	"github.com/certimate-go/certimate/internal/scheduler"
+	"github.com/certimate-go/certimate/internal/settings"
 	"github.com/certimate-go/certimate/internal/workflow"
 	"github.com/certimate-go/certimate/ui"
 
@@ -24,56 +25,76 @@ import (
 )
 
 func main() {
-	var flagHttp string
-	pflag.CommandLine = pflag.NewFlagSet(os.Args[0], pflag.ContinueOnError)
-	pflag.CommandLine.Parse(os.Args[2:]) // skip the first two arguments: "main.go serve"
-	pflag.StringVar(&flagHttp, "http", "127.0.0.1:8090", "HTTP server address")
-	pflag.Parse()
-
-	app := app.GetApp().(*pocketbase.PocketBase)
+	pb := app.GetApp().(*pocketbase.PocketBase)
 	if len(os.Args) < 2 {
-		slog.Error("[CERTIMATE] missing exec args")
+		slog.Error("[CERTIMATE] missing exec args, maybe you forgot the 'serve' command?")
 		os.Exit(1)
 		return
 	}
 
-	migratecmd.MustRegister(app, app.RootCmd, migratecmd.Config{
-		// enable auto creation of migration files when making collection changes in the Admin UI
-		// (the isGoRun check is to enable it only during development)
+	migratecmd.MustRegister(pb, pb.RootCmd, migratecmd.Config{
 		Automigrate: strings.HasPrefix(os.Args[0], os.TempDir()),
 	})
 
-	app.RootCmd.AddCommand(cmd.NewInternalCommand(app))
-	app.RootCmd.AddCommand(cmd.NewWinscCommand(app))
+	pb.RootCmd.AddCommand(cmd.NewInternalCommand(pb))
+	pb.RootCmd.AddCommand(cmd.NewVersionCommand(pb))
+	pb.RootCmd.AddCommand(cmd.NewWinscCommand(pb))
 
-	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
-		scheduler.Register()
-		workflow.Register()
-		routes.Register(e.Router)
-		return e.Next()
-	})
+	isServeCmd := os.Args[1] == "serve"
 
-	app.OnServe().Bind(&hook.Handler[*core.ServeEvent]{
-		Func: func(e *core.ServeEvent) error {
-			e.Router.
-				GET("/{path...}", apis.Static(ui.DistDirFS, false)).
-				Bind(apis.Gzip())
+	if isServeCmd {
+		var flagHttp string
+		pflag.CommandLine = pflag.NewFlagSet(os.Args[0], pflag.ContinueOnError)
+		pflag.CommandLine.Parse(os.Args[2:]) // skip the first two arguments: "main.go serve"
+		pflag.StringVar(&flagHttp, "http", "127.0.0.1:8090", "HTTP server address")
+		pflag.Parse()
+
+		pb.OnBootstrap().BindFunc(func(e *core.BootstrapEvent) error {
+			if err := e.Next(); err != nil {
+				return err
+			}
+
+			settings.Setup()
+			return nil
+		})
+
+		pb.OnServe().Bind(&hook.Handler[*core.ServeEvent]{
+			Func: func(e *core.ServeEvent) error {
+				e.Router.
+					GET("/{path...}", apis.Static(ui.DistDirFS, false)).
+					Bind(apis.Gzip())
+				return e.Next()
+			},
+			Priority: 999,
+		})
+
+		pb.OnServe().BindFunc(func(e *core.ServeEvent) error {
+			scheduler.Setup()
+			workflow.Setup()
+			routes.BindRouter(e.Router)
+
+			if err := e.Next(); err != nil {
+				return err
+			}
+
+			slog.Info("[CERTIMATE] Visit the website: http://" + flagHttp)
+			return nil
+		})
+
+		pb.OnTerminate().BindFunc(func(e *core.TerminateEvent) error {
+			if pb.IsBootstrapped() {
+				workflow.Teardown()
+			}
+
 			return e.Next()
-		},
-		Priority: 999,
-	})
+		})
+	}
 
-	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
-		slog.Info("[CERTIMATE] Visit the website: http://" + flagHttp)
-		return e.Next()
-	})
-
-	app.OnTerminate().BindFunc(func(e *core.TerminateEvent) error {
-		routes.Unregister()
-		return e.Next()
-	})
-
-	if err := cmd.Serve(app); err != nil {
-		slog.Error("[CERTIMATE] Start failed.", slog.Any("error", err))
+	if err := cmd.Serve(pb); err != nil {
+		if isServeCmd {
+			slog.Error("[CERTIMATE] Serve failed.", slog.Any("error", err))
+		} else {
+			slog.Error("[CERTIMATE] Start failed.", slog.Any("error", err))
+		}
 	}
 }

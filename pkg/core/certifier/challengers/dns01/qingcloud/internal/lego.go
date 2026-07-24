@@ -1,21 +1,21 @@
 package internal
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"sync"
 	"time"
 
-	"github.com/go-acme/lego/v4/challenge"
-	"github.com/go-acme/lego/v4/challenge/dns01"
-	"github.com/go-acme/lego/v4/platform/config/env"
+	"github.com/go-acme/lego/v5/challenge"
+	"github.com/go-acme/lego/v5/challenge/dns01"
+	"github.com/go-acme/lego/v5/platform/env"
 	"github.com/samber/lo"
 
 	qingcloudsdk "github.com/certimate-go/certimate/pkg/sdk3rd/qingcloud/dns"
 )
 
 const (
-	envNamespace = "DNSLA_"
+	envNamespace = "QINGCLOUD_"
 
 	EnvAccessKey    = envNamespace + "ACCESS_KEY"
 	EnvAccessSecret = envNamespace + "ACCESS_SECRET"
@@ -32,17 +32,17 @@ type Config struct {
 	AccessKey    string
 	AccessSecret string
 
+	TTL                int
 	PropagationTimeout time.Duration
 	PollingInterval    time.Duration
-	TTL                int
 	HTTPTimeout        time.Duration
 }
 
 type DNSProvider struct {
-	client *qingcloudsdk.Client
 	config *Config
+	client *qingcloudsdk.Client
 
-	recordIDs   map[string]*int64
+	recordIDs   map[string]*int64 // Key: ChallengeToken; Value: RecordID
 	recordIDsMu sync.Mutex
 }
 
@@ -70,34 +70,35 @@ func NewDNSProvider() (*DNSProvider, error) {
 
 func NewDNSProviderConfig(config *Config) (*DNSProvider, error) {
 	if config == nil {
-		return nil, errors.New("qingcloud: the configuration of the DNS provider is nil")
+		return nil, fmt.Errorf("qingcloud: the configuration of the DNS provider is nil")
 	}
 
-	client, err := qingcloudsdk.NewClient(config.AccessKey, config.AccessSecret)
+	client, err := qingcloudsdk.NewClient(
+		qingcloudsdk.WithAkSk(config.AccessKey, config.AccessSecret),
+	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("qingcloud: %w", err)
 	} else {
 		client.SetTimeout(config.HTTPTimeout)
 	}
 
 	return &DNSProvider{
-		client:      client,
 		config:      config,
+		client:      client,
 		recordIDs:   make(map[string]*int64),
 		recordIDsMu: sync.Mutex{},
 	}, nil
 }
 
-func (d *DNSProvider) Present(domain, token, keyAuth string) error {
-	info := dns01.GetChallengeInfo(domain, keyAuth)
+func (d *DNSProvider) Present(ctx context.Context, domain, token, keyAuth string) error {
+	info := dns01.GetChallengeInfo(ctx, domain, keyAuth)
 
-	authZone, err := dns01.FindZoneByFqdn(info.EffectiveFQDN)
+	authZone, err := dns01.DefaultClient().FindZoneByFqdn(ctx, info.EffectiveFQDN)
 	if err != nil {
 		return fmt.Errorf("qingcloud: could not find zone for domain %q: %w", domain, err)
 	}
 
-	// REF: https://docsv4.qingcloud.com/user_guide/development_docs/api/api_list/dns/record/#_createrecord
-	qingcloudCreateRecordReq := &qingcloudsdk.CreateRecordRequest{
+	request := &qingcloudsdk.CreateRecordRequest{
 		ZoneName:   lo.ToPtr(authZone),
 		DomainName: lo.ToPtr(info.EffectiveFQDN),
 		ViewId:     lo.ToPtr(int32(0)),
@@ -117,20 +118,20 @@ func (d *DNSProvider) Present(domain, token, keyAuth string) error {
 		Mode:      lo.ToPtr(int32(1)),
 		AutoMerge: lo.ToPtr(int32(1)),
 	}
-	qingcloudCreateRecordResp, err := d.client.CreateRecord(qingcloudCreateRecordReq)
+	response, err := d.client.CreateRecordWithContext(ctx, request)
 	if err != nil {
 		return fmt.Errorf("qingcloud: error when create record: %w", err)
 	}
 
 	d.recordIDsMu.Lock()
-	d.recordIDs[token] = qingcloudCreateRecordResp.DomainRecordId
+	d.recordIDs[token] = response.DomainRecordId
 	d.recordIDsMu.Unlock()
 
 	return nil
 }
 
-func (d *DNSProvider) CleanUp(domain, token, keyAuth string) error {
-	info := dns01.GetChallengeInfo(domain, keyAuth)
+func (d *DNSProvider) CleanUp(ctx context.Context, domain, token, keyAuth string) error {
+	info := dns01.GetChallengeInfo(ctx, domain, keyAuth)
 
 	d.recordIDsMu.Lock()
 	recordID, ok := d.recordIDs[token]
@@ -139,10 +140,13 @@ func (d *DNSProvider) CleanUp(domain, token, keyAuth string) error {
 		return fmt.Errorf("qingcloud: unknown record ID for '%s'", info.EffectiveFQDN)
 	}
 
-	// REF: https://docsv4.qingcloud.com/user_guide/development_docs/api/api_list/dns/record/#_deleterecord
-	if _, err := d.client.DeleteRecord([]*int64{recordID}); err != nil {
+	if _, err := d.client.DeleteRecordWithContext(ctx, []*int64{recordID}); err != nil {
 		return fmt.Errorf("qingcloud: error when delete record: %w", err)
 	}
+
+	d.recordIDsMu.Lock()
+	delete(d.recordIDs, token)
+	d.recordIDsMu.Unlock()
 
 	return nil
 }

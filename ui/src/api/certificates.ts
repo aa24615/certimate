@@ -1,92 +1,27 @@
-import { ClientResponseError } from "pocketbase";
-
 import { type CertificateFormatType } from "@/domain/certificate";
-import { getPocketBase } from "@/repository/_pocketbase";
 
-export const archive = async (certificateId: string, format?: CertificateFormatType) => {
-  const pb = getPocketBase();
+import { post as httpPost } from "./_api";
 
+export const download = (
+  certificateId: string,
+  format?: CertificateFormatType,
+  params?: { pfxPassword?: string; pfxEncoder?: string; jksAlias?: string; jksKeypass?: string; jksStorepass?: string }
+) => {
   type RespData = {
-    fileBytes: string;
+    zipBytes: string;
   };
-  const resp = await pb.send<BaseResponse<RespData>>(`/api/certificates/${encodeURIComponent(certificateId)}/archive`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
+
+  return httpPost<RespData>({
+    url: `/api/certificates/${encodeURIComponent(certificateId)}/download`,
     body: {
-      format: format,
+      fileFormat: format,
+      ...params,
     },
   });
-
-  if (resp.code != 0) {
-    throw new ClientResponseError({ status: resp.code, response: resp, data: {} });
-  }
-
-  return resp;
 };
 
-export const revoke = async (certificateId: string) => {
-  const pb = getPocketBase();
-
-  const resp = await pb.send<BaseResponse>(`/api/certificates/${encodeURIComponent(certificateId)}/revoke`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
+export const revoke = (certificateId: string) => {
+  return httpPost({
+    url: `/api/certificates/${encodeURIComponent(certificateId)}/revoke`,
   });
-
-  if (resp.code != 0) {
-    throw new ClientResponseError({ status: resp.code, response: resp, data: {} });
-  }
-
-  return resp;
-};
-
-export const validateCertificate = async (certificate: string) => {
-  const pb = getPocketBase();
-
-  type RespData = {
-    isValid: boolean;
-    domains: string;
-  };
-  const resp = await pb.send<BaseResponse<RespData>>(`/api/certificates/validate/certificate`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: {
-      certificate: certificate,
-    },
-  });
-
-  if (resp.code != 0) {
-    throw new ClientResponseError({ status: resp.code, response: resp, data: {} });
-  }
-
-  return resp;
-};
-
-export const validatePrivateKey = async (privateKey: string) => {
-  const pb = getPocketBase();
-
-  type RespData = {
-    isValid: boolean;
-    keyAlgorithm: string;
-  };
-  const resp = await pb.send<BaseResponse<RespData>>(`/api/certificates/validate/private-key`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: {
-      privateKey: privateKey,
-    },
-  });
-
-  if (resp.code != 0) {
-    throw new ClientResponseError({ status: resp.code, response: resp, data: {} });
-  }
-
-  return resp;
 };

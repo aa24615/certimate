@@ -6,47 +6,53 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-acme/lego/v4/certcrypto"
+	"github.com/go-acme/lego/v5/certcrypto"
 
 	xcert "github.com/certimate-go/certimate/pkg/utils/cert"
-	xcryptokey "github.com/certimate-go/certimate/pkg/utils/crypto/key"
+	xcertkey "github.com/certimate-go/certimate/pkg/utils/cert/key"
+	xcertx509 "github.com/certimate-go/certimate/pkg/utils/cert/x509"
 )
 
 const CollectionNameCertificate = "certificate"
 
 type Certificate struct {
 	Meta
-	Source            CertificateSourceType       `json:"source" db:"source"`
-	SubjectAltNames   string                      `json:"subjectAltNames" db:"subjectAltNames"`
-	SerialNumber      string                      `json:"serialNumber" db:"serialNumber"`
-	Certificate       string                      `json:"certificate" db:"certificate"`
-	PrivateKey        string                      `json:"privateKey" db:"privateKey"`
-	IssuerOrg         string                      `json:"issuerOrg" db:"issuerOrg"`
-	IssuerCertificate string                      `json:"issuerCertificate" db:"issuerCertificate"`
-	KeyAlgorithm      CertificateKeyAlgorithmType `json:"keyAlgorithm" db:"keyAlgorithm"`
-	ValidityNotBefore time.Time                   `json:"validityNotBefore" db:"validityNotBefore"`
-	ValidityNotAfter  time.Time                   `json:"validityNotAfter" db:"validityNotAfter"`
-	ValidityInterval  int32                       `json:"validityInterval" db:"validityInterval"`
-	ACMEAcctUrl       string                      `json:"acmeAcctUrl" db:"acmeAcctUrl"`
-	ACMECertUrl       string                      `json:"acmeCertUrl" db:"acmeCertUrl"`
-	ACMECertStableUrl string                      `json:"acmeCertStableUrl" db:"acmeCertStableUrl"`
-	IsRenewed         bool                        `json:"isRenewed" db:"isRenewed"`
-	IsRevoked         bool                        `json:"isRevoked" db:"isRevoked"`
-	WorkflowId        string                      `json:"workflowId" db:"workflowRef"`
-	WorkflowRunId     string                      `json:"workflowRunId" db:"workflowRunRef"`
-	WorkflowNodeId    string                      `json:"workflowNodeId" db:"workflowNodeId"`
-	DeletedAt         *time.Time                  `json:"deleted" db:"deleted"`
+	Source             CertificateSourceType           `db:"source"            json:"source"`
+	Certificate        string                          `db:"certificate"       json:"certificate"`
+	PrivateKey         string                          `db:"privateKey"        json:"privateKey"`
+	SerialNumber       string                          `db:"serialNumber"      json:"serialNumber"`
+	SubjectName        string                          `db:"subjectName"       json:"subjectName"`
+	SubjectAltNames    string                          `db:"subjectAltNames"   json:"subjectAltNames"`
+	IssuerName         string                          `db:"issuerName"        json:"issuerName"`
+	IssuerOrg          string                          `db:"issuerOrg"         json:"issuerOrg"`
+	IssuerCertificate  string                          `db:"issuerCertificate" json:"issuerCertificate"`
+	KeyAlgorithm       CertificateKeyAlgorithmType     `db:"keyAlgorithm"      json:"keyAlgorithm"`
+	ValidationPolicy   CertificateValidationPolicyType `db:"validationPolicy"  json:"validationPolicy"`
+	ValidityNotBefore  time.Time                       `db:"validityNotBefore" json:"validityNotBefore"`
+	ValidityNotAfter   time.Time                       `db:"validityNotAfter"  json:"validityNotAfter"`
+	ValidityInterval   int32                           `db:"validityInterval"  json:"validityInterval"`
+	CA                 string                          `db:"ca"                json:"ca"`
+	ACMEAccountUrl     string                          `db:"acmeAcctUrl"       json:"acmeAcctUrl"`
+	ACMECertificateUrl string                          `db:"acmeCertUrl"       json:"acmeCertUrl"`
+	IsRenewed          bool                            `db:"isRenewed"         json:"isRenewed"`
+	IsRevoked          bool                            `db:"isRevoked"         json:"isRevoked"`
+	WorkflowId         string                          `db:"workflowRef"       json:"workflowId"`
+	WorkflowRunId      string                          `db:"workflowRunRef"    json:"workflowRunId"`
+	WorkflowNodeId     string                          `db:"workflowNodeId"    json:"workflowNodeId"`
+	DeletedAt          *time.Time                      `db:"deleted" json:"deleted"`
 }
 
 func (c *Certificate) PopulateFromX509(certX509 *x509.Certificate) *Certificate {
-	c.SubjectAltNames = strings.Join(certX509.DNSNames, ";")
 	c.SerialNumber = strings.ToUpper(certX509.SerialNumber.Text(16))
+	c.SubjectName = certX509.Subject.CommonName
+	c.SubjectAltNames = strings.Join(xcertx509.GetSubjectAltNames(certX509), ";")
+	c.IssuerName = certX509.Issuer.CommonName
 	c.IssuerOrg = strings.Join(certX509.Issuer.Organization, ";")
 	c.ValidityNotBefore = certX509.NotBefore
 	c.ValidityNotAfter = certX509.NotAfter
 	c.ValidityInterval = int32(certX509.NotAfter.Sub(certX509.NotBefore).Seconds())
 
-	keyAlgorithm, keySize, _ := xcryptokey.GetPublicKeyAlgorithm(certX509.PublicKey)
+	keyAlgorithm, keySize, _ := xcertkey.GetPublicKeyAlgorithm(certX509.PublicKey)
 	switch keyAlgorithm {
 	case x509.RSA:
 		c.KeyAlgorithm = CertificateKeyAlgorithmType(fmt.Sprintf("RSA%d", keySize))
@@ -56,6 +62,20 @@ func (c *Certificate) PopulateFromX509(certX509 *x509.Certificate) *Certificate 
 		c.KeyAlgorithm = CertificateKeyAlgorithmType("Ed25519")
 	default:
 		c.KeyAlgorithm = CertificateKeyAlgorithmType("")
+	}
+
+	validationType := xcertx509.GetValidationType(certX509)
+	switch validationType {
+	case xcertx509.ExtendedValidation:
+		c.ValidationPolicy = CertificateValidationPolicyTypeEV
+	case xcertx509.DomainValidated:
+		c.ValidationPolicy = CertificateValidationPolicyTypeDV
+	case xcertx509.OrganizationalValidated:
+		c.ValidationPolicy = CertificateValidationPolicyTypeOV
+	case xcertx509.IndividualValidated:
+		c.ValidationPolicy = CertificateValidationPolicyTypeIV
+	default:
+		c.ValidationPolicy = CertificateValidationPolicyType("")
 	}
 
 	return c
@@ -78,36 +98,55 @@ func (c *Certificate) PopulateFromPEM(certPEM, privkeyPEM string) *Certificate {
 
 type CertificateSourceType string
 
+func (t CertificateSourceType) String() string {
+	return string(t)
+}
+
 const (
 	CertificateSourceTypeRequest = CertificateSourceType("request")
 	CertificateSourceTypeUpload  = CertificateSourceType("upload")
 )
 
-type CertificateKeyAlgorithmType string
+type CertificateKeyAlgorithmType certcrypto.KeyType
+
+func (t CertificateKeyAlgorithmType) String() string {
+	return string(t)
+}
+
+func (t CertificateKeyAlgorithmType) LegoKeyType() certcrypto.KeyType {
+	return certcrypto.KeyType(t)
+}
 
 const (
-	CertificateKeyAlgorithmTypeRSA2048 = CertificateKeyAlgorithmType("RSA2048")
-	CertificateKeyAlgorithmTypeRSA3072 = CertificateKeyAlgorithmType("RSA3072")
-	CertificateKeyAlgorithmTypeRSA4096 = CertificateKeyAlgorithmType("RSA4096")
-	CertificateKeyAlgorithmTypeRSA8192 = CertificateKeyAlgorithmType("RSA8192")
-	CertificateKeyAlgorithmTypeEC256   = CertificateKeyAlgorithmType("EC256")
-	CertificateKeyAlgorithmTypeEC384   = CertificateKeyAlgorithmType("EC384")
-	CertificateKeyAlgorithmTypeEC512   = CertificateKeyAlgorithmType("EC512")
+	CertificateKeyAlgorithmTypeRSA2048 = CertificateKeyAlgorithmType(certcrypto.RSA2048)
+	CertificateKeyAlgorithmTypeRSA3072 = CertificateKeyAlgorithmType(certcrypto.RSA3072)
+	CertificateKeyAlgorithmTypeRSA4096 = CertificateKeyAlgorithmType(certcrypto.RSA4096)
+	CertificateKeyAlgorithmTypeRSA8192 = CertificateKeyAlgorithmType(certcrypto.RSA8192)
+	CertificateKeyAlgorithmTypeEC256   = CertificateKeyAlgorithmType(certcrypto.EC256)
+	CertificateKeyAlgorithmTypeEC384   = CertificateKeyAlgorithmType(certcrypto.EC384)
 )
 
-func (t CertificateKeyAlgorithmType) KeyType() (certcrypto.KeyType, error) {
-	keyTypeMap := map[CertificateKeyAlgorithmType]certcrypto.KeyType{
-		CertificateKeyAlgorithmTypeRSA2048: certcrypto.RSA2048,
-		CertificateKeyAlgorithmTypeRSA3072: certcrypto.RSA3072,
-		CertificateKeyAlgorithmTypeRSA4096: certcrypto.RSA4096,
-		CertificateKeyAlgorithmTypeRSA8192: certcrypto.RSA8192,
-		CertificateKeyAlgorithmTypeEC256:   certcrypto.EC256,
-		CertificateKeyAlgorithmTypeEC384:   certcrypto.EC384,
-	}
+type CertificateValidationPolicyType string
 
-	if keyType, ok := keyTypeMap[t]; ok {
-		return keyType, nil
-	}
-
-	return certcrypto.RSA2048, fmt.Errorf("unsupported key algorithm type: '%s'", t)
+func (t CertificateValidationPolicyType) String() string {
+	return string(t)
 }
+
+const (
+	CertificateValidationPolicyTypeEV = CertificateValidationPolicyType("EV")
+	CertificateValidationPolicyTypeDV = CertificateValidationPolicyType("DV")
+	CertificateValidationPolicyTypeOV = CertificateValidationPolicyType("OV")
+	CertificateValidationPolicyTypeIV = CertificateValidationPolicyType("IV")
+)
+
+type CertificateFormatType string
+
+func (t CertificateFormatType) String() string {
+	return string(t)
+}
+
+const (
+	CertificateFormatTypePEM CertificateFormatType = "PEM"
+	CertificateFormatTypePFX CertificateFormatType = "PFX"
+	CertificateFormatTypeJKS CertificateFormatType = "JKS"
+)

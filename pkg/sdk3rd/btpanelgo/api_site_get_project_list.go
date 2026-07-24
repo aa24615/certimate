@@ -1,4 +1,4 @@
-package btpanel
+package btpanelgo
 
 import (
 	"context"
@@ -14,7 +14,7 @@ type SiteGetProjectListRequest struct {
 }
 
 type SiteGetProjectListResponse struct {
-	apiResponseBase
+	sdkResponseBase
 	Data []*SiteData `json:"data,omitempty"`
 	Page *PageData   `json:"page,omitempty"`
 }

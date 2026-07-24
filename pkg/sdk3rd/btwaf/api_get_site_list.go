@@ -12,11 +12,11 @@ type GetSiteListRequest struct {
 }
 
 type GetSiteListResponse struct {
-	apiResponseBase
+	sdkResponseBase
 
 	Result *struct {
-		List  []*SiteRecord `json:"list"`
-		Total int32         `json:"total"`
+		List  []*SiteData `json:"list"`
+		Total int32       `json:"total"`
 	} `json:"res,omitempty"`
 }
 

@@ -12,7 +12,7 @@ import AppTheme from "@/components/AppTheme";
 import AppVersion from "@/components/AppVersion";
 import { useAntdForm, useBrowserTheme } from "@/hooks";
 import { authWithPassword, register as registerAdmin } from "@/repository/admin";
-import { getErrMsg } from "@/utils/error";
+import { unwrapErrMsg } from "@/utils/error";
 
 const Register = () => {
   const navigate = useNavigate();
@@ -50,7 +50,11 @@ const Register = () => {
       message: t("register.passwordConfirm.errmsg.mismatch"),
     });
   const formRule = createSchemaFieldRule(formSchema);
-  const { form, formPending, formProps } = useAntdForm<z.infer<typeof formSchema>>({
+  const {
+    form: formInst,
+    formPending,
+    formProps,
+  } = useAntdForm<z.infer<typeof formSchema>>({
     initialValues: {
       email: "",
       password: "",
@@ -61,12 +65,12 @@ const Register = () => {
         await registerAdmin(values);
         await authWithPassword(values.email, values.password);
         notification.success({
-          message: t("register.success.title"),
+          title: t("register.success.title"),
           description: t("register.success.desc"),
         });
         await navigate("/");
       } catch (err) {
-        notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+        notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
         throw err;
       }
     },
@@ -77,7 +81,7 @@ const Register = () => {
       <div className="pointer-events-none fixed min-h-screen w-full" style={bgStyle}></div>
 
       <div className="flex h-screen w-full flex-col items-center justify-center">
-        <Card className="w-120 max-w-full rounded-md shadow-md max-sm:h-full max-sm:w-full max-sm:rounded-none">
+        <Card className="w-120 max-w-full rounded-md shadow-md max-sm:size-full max-sm:rounded-none">
           <div className="px-4 py-8">
             <div className="mb-8 flex flex-col items-center justify-center gap-3">
               <img src="/logo.svg" className="w-16" />
@@ -86,22 +90,32 @@ const Register = () => {
               </Typography.Title>
             </div>
 
-            <Form {...formProps} form={form} disabled={formPending} layout="vertical" validateTrigger="onBlur">
+            <Form {...formProps} form={formInst} disabled={formPending} layout="vertical" validateTrigger="onBlur">
               <Form.Item name="email" label={t("register.email.label")} rules={[formRule]}>
-                <Input addonBefore={<IconMail size="1.25em" />} placeholder={t("register.email.placeholder")} size="large" autoComplete="new-password" />
+                <Space.Compact block>
+                  <Space.Addon>
+                    <IconMail size="1.25em" />
+                  </Space.Addon>
+                  <Input autoComplete="new-password" placeholder={t("register.email.placeholder")} size="large" />
+                </Space.Compact>
               </Form.Item>
 
               <Form.Item name="password" label={t("register.password.label")} rules={[formRule]}>
-                <Input.Password addonBefore={<IconLock size="1.25em" />} placeholder={t("register.password.placeholder")} size="large" autoComplete="new-password" />
+                <Space.Compact block>
+                  <Space.Addon>
+                    <IconLock size="1.25em" />
+                  </Space.Addon>
+                  <Input.Password autoComplete="new-password" placeholder={t("register.password.placeholder")} size="large" />
+                </Space.Compact>
               </Form.Item>
 
               <Form.Item name="passwordConfirm" label={t("register.passwordConfirm.label")} rules={[formRule]}>
-                <Input.Password
-                  addonBefore={<IconLock size="1.25em" />}
-                  placeholder={t("register.passwordConfirm.placeholder")}
-                  size="large"
-                  autoComplete="new-password"
-                />
+                <Space.Compact block>
+                  <Space.Addon>
+                    <IconLock size="1.25em" />
+                  </Space.Addon>
+                  <Input.Password autoComplete="new-password" placeholder={t("register.passwordConfirm.placeholder")} size="large" />
+                </Space.Compact>
               </Form.Item>
 
               <Form.Item className="mt-8 mb-0">
@@ -110,7 +124,7 @@ const Register = () => {
                   type="primary"
                   htmlType="submit"
                   icon={<IconUserPlus size="1.25em" />}
-                  iconPosition="end"
+                  iconPlacement="end"
                   loading={formPending}
                   size="large"
                 >
@@ -121,7 +135,7 @@ const Register = () => {
 
             <div className="mt-4 flex flex-col items-center gap-2">
               <Typography.Text type="secondary">{t("register.login.prompt")}</Typography.Text>
-              <Button type="link" onClick={() => navigate("/login")} icon={<IconArrowRight size="1em" />} iconPosition="end">
+              <Button type="link" onClick={() => navigate("/login")} icon={<IconArrowRight size="1em" />} iconPlacement="end">
                 {t("register.login.link")}
               </Button>
             </div>
@@ -129,7 +143,7 @@ const Register = () => {
             <div className="mt-8">
               <div className="block max-sm:hidden">
                 <div className="flex items-center justify-center">
-                  <Space align="center" split={<Divider type="vertical" />} size={4}>
+                  <Space align="center" separator={<Divider orientation="vertical" />} size={4}>
                     <AppLocale.LinkButton />
                     <AppTheme.LinkButton />
                     <AppDocument.LinkButton />
@@ -139,14 +153,14 @@ const Register = () => {
               </div>
               <div className="hidden max-sm:block">
                 <div className="flex items-center justify-center">
-                  <Space align="center" split={<Divider type="vertical" />} size={4}>
+                  <Space align="center" separator={<Divider orientation="vertical" />} size={4}>
                     <AppLocale.LinkButton />
                     <AppTheme.LinkButton />
                     <AppDocument.LinkButton />
                   </Space>
                 </div>
                 <div className="mt-6 flex items-center justify-center">
-                  <Space align="center" split={<Divider type="vertical" />} size={4}>
+                  <Space align="center" separator={<Divider orientation="vertical" />} size={4}>
                     <AppVersion.LinkButton />
                   </Space>
                 </div>

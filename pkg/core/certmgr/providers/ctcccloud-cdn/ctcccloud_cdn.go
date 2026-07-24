@@ -2,7 +2,6 @@ package ctcccloudcdn
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -11,9 +10,15 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/certimate-go/certimate/pkg/core/certmgr"
+	"github.com/certimate-go/certimate/pkg/core"
 	ctyuncdn "github.com/certimate-go/certimate/pkg/sdk3rd/ctyun/cdn"
 	xcert "github.com/certimate-go/certimate/pkg/utils/cert"
+)
+
+type (
+	Provider      = core.Certmgr
+	UploadResult  = core.CertmgrUploadResult
+	ReplaceResult = core.CertmgrReplaceResult
 )
 
 type CertmgrConfig struct {
@@ -29,11 +34,11 @@ type Certmgr struct {
 	sdkClient *ctyuncdn.Client
 }
 
-var _ certmgr.Provider = (*Certmgr)(nil)
+var _ Provider = (*Certmgr)(nil)
 
 func NewCertmgr(config *CertmgrConfig) (*Certmgr, error) {
 	if config == nil {
-		return nil, errors.New("the configuration of the certmgr provider is nil")
+		return nil, fmt.Errorf("the configuration of the certmgr provider is nil")
 	}
 
 	client, err := createSDKClient(config.AccessKeyId, config.SecretAccessKey)
@@ -56,7 +61,7 @@ func (c *Certmgr) SetLogger(logger *slog.Logger) {
 	}
 }
 
-func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*certmgr.UploadResult, error) {
+func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*UploadResult, error) {
 	// 解析证书内容
 	certX509, err := xcert.ParseCertificateFromPEM(certPEM)
 	if err != nil {
@@ -80,7 +85,7 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 			PerPage:   lo.ToPtr(int32(queryCertListPerPage)),
 			UsageMode: lo.ToPtr(int32(0)),
 		}
-		queryCertListResp, err := c.sdkClient.QueryCertList(queryCertListReq)
+		queryCertListResp, err := c.sdkClient.QueryCertListWithContext(ctx, queryCertListReq)
 		c.logger.Debug("sdk request 'cdn.QueryCertList'", slog.Any("request", queryCertListReq), slog.Any("response", queryCertListResp))
 		if err != nil {
 			return nil, fmt.Errorf("failed to execute sdk request 'cdn.QueryCertList': %w", err)
@@ -102,9 +107,9 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 			}
 
 			// 对比证书有效期
-			if !certX509.NotBefore.Equal(time.Unix(certItem.IssueTime, 0).UTC()) {
+			if certX509.NotBefore.Unix() != certItem.IssueTime {
 				continue
-			} else if !certX509.NotAfter.Equal(time.Unix(certItem.ExpiresTime, 0).UTC()) {
+			} else if certX509.NotAfter.Unix() != certItem.ExpiresTime {
 				continue
 			}
 
@@ -112,7 +117,7 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 			queryCertDetailReq := &ctyuncdn.QueryCertDetailRequest{
 				Id: lo.ToPtr(certItem.Id),
 			}
-			queryCertDetailResp, err := c.sdkClient.QueryCertDetail(queryCertDetailReq)
+			queryCertDetailResp, err := c.sdkClient.QueryCertDetailWithContext(ctx, queryCertDetailReq)
 			c.logger.Debug("sdk request 'cdn.QueryCertDetail'", slog.Any("request", queryCertDetailReq), slog.Any("response", queryCertDetailResp))
 			if err != nil {
 				return nil, fmt.Errorf("failed to execute sdk request 'cdn.QueryCertDetail': %w", err)
@@ -124,7 +129,7 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 
 			// 如果以上信息都一致，则视为已存在相同证书，直接返回
 			c.logger.Info("ssl certificate already exists")
-			return &certmgr.UploadResult{
+			return &UploadResult{
 				CertId:   fmt.Sprintf("%d", queryCertDetailResp.ReturnObj.Result.Id),
 				CertName: queryCertDetailResp.ReturnObj.Result.Name,
 			}, nil
@@ -147,22 +152,29 @@ func (c *Certmgr) Upload(ctx context.Context, certPEM, privkeyPEM string) (*cert
 		Certs: lo.ToPtr(certPEM),
 		Key:   lo.ToPtr(privkeyPEM),
 	}
-	createCertResp, err := c.sdkClient.CreateCert(createCertReq)
+	createCertResp, err := c.sdkClient.CreateCertWithContext(ctx, createCertReq)
 	c.logger.Debug("sdk request 'cdn.CreateCert'", slog.Any("request", createCertReq), slog.Any("response", createCertResp))
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute sdk request 'cdn.CreateCert': %w", err)
 	}
 
-	return &certmgr.UploadResult{
+	return &UploadResult{
 		CertId:   fmt.Sprintf("%d", createCertResp.ReturnObj.Id),
 		CertName: certName,
 	}, nil
 }
 
-func (c *Certmgr) Replace(ctx context.Context, certIdOrName string, certPEM, privkeyPEM string) (*certmgr.OperateResult, error) {
-	return nil, certmgr.ErrUnsupported
+func (c *Certmgr) Replace(ctx context.Context, certIdOrName string, certPEM, privkeyPEM string) (*ReplaceResult, error) {
+	return nil, core.ErrUnsupported
 }
 
 func createSDKClient(accessKeyId, secretAccessKey string) (*ctyuncdn.Client, error) {
-	return ctyuncdn.NewClient(accessKeyId, secretAccessKey)
+	client, err := ctyuncdn.NewClient(
+		ctyuncdn.WithAkSk(accessKeyId, secretAccessKey),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return client, nil
 }

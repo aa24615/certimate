@@ -1,4 +1,4 @@
-FROM node:22-alpine AS webui-builder
+FROM node:24-alpine AS webui-builder
 WORKDIR /app
 COPY . /app/
 RUN \
@@ -8,7 +8,7 @@ RUN \
 
 
 
-FROM golang:1.24-alpine AS server-builder
+FROM golang:1.25-alpine AS server-builder
 WORKDIR /app
 COPY ../. /app/
 RUN rm -rf /app/ui/dist

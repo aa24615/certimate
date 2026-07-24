@@ -1,14 +1,14 @@
 package internal
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"sync"
 	"time"
 
-	"github.com/go-acme/lego/v4/challenge"
-	"github.com/go-acme/lego/v4/challenge/dns01"
-	"github.com/go-acme/lego/v4/platform/config/env"
+	"github.com/go-acme/lego/v5/challenge"
+	"github.com/go-acme/lego/v5/challenge/dns01"
+	"github.com/go-acme/lego/v5/platform/env"
 	"github.com/samber/lo"
 
 	ctyundns "github.com/certimate-go/certimate/pkg/sdk3rd/ctyun/dns"
@@ -32,9 +32,9 @@ type Config struct {
 	AccessKeyId     string
 	SecretAccessKey string
 
+	TTL                int
 	PropagationTimeout time.Duration
 	PollingInterval    time.Duration
-	TTL                int
 	HTTPTimeout        time.Duration
 }
 
@@ -42,7 +42,7 @@ type DNSProvider struct {
 	client *ctyundns.Client
 	config *Config
 
-	recordIDs   map[string]int32
+	recordIDs   map[string]int32 // Key: ChallengeToken; Value: RecordID
 	recordIDsMu sync.Mutex
 }
 
@@ -69,12 +69,14 @@ func NewDNSProvider() (*DNSProvider, error) {
 
 func NewDNSProviderConfig(config *Config) (*DNSProvider, error) {
 	if config == nil {
-		return nil, errors.New("ctyun: the configuration of the DNS provider is nil")
+		return nil, fmt.Errorf("ctyun: the configuration of the DNS provider is nil")
 	}
 
-	client, err := ctyundns.NewClient(config.AccessKeyId, config.SecretAccessKey)
+	client, err := ctyundns.NewClient(
+		ctyundns.WithAkSk(config.AccessKeyId, config.SecretAccessKey),
+	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ctyun: %w", err)
 	} else {
 		client.SetTimeout(config.HTTPTimeout)
 	}
@@ -87,10 +89,10 @@ func NewDNSProviderConfig(config *Config) (*DNSProvider, error) {
 	}, nil
 }
 
-func (d *DNSProvider) Present(domain, token, keyAuth string) error {
-	info := dns01.GetChallengeInfo(domain, keyAuth)
+func (d *DNSProvider) Present(ctx context.Context, domain, token, keyAuth string) error {
+	info := dns01.GetChallengeInfo(ctx, domain, keyAuth)
 
-	authZone, err := dns01.FindZoneByFqdn(info.EffectiveFQDN)
+	authZone, err := dns01.DefaultClient().FindZoneByFqdn(ctx, info.EffectiveFQDN)
 	if err != nil {
 		return fmt.Errorf("ctyun: could not find zone for domain %q: %w", domain, err)
 	}
@@ -100,8 +102,7 @@ func (d *DNSProvider) Present(domain, token, keyAuth string) error {
 		return fmt.Errorf("ctyun: %w", err)
 	}
 
-	// REF: https://eop.ctyun.cn/ebp/ctapiDocument/search?sid=122&api=11259&data=181&isNormal=1&vid=259
-	ctyunAddRecordReq := &ctyundns.AddRecordRequest{
+	request := &ctyundns.AddRecordRequest{
 		Domain:   lo.ToPtr(dns01.UnFqdn(authZone)),
 		Host:     lo.ToPtr(subDomain),
 		Type:     lo.ToPtr("TXT"),
@@ -110,20 +111,20 @@ func (d *DNSProvider) Present(domain, token, keyAuth string) error {
 		State:    lo.ToPtr(int32(1)),
 		TTL:      lo.ToPtr(int32(d.config.TTL)),
 	}
-	ctyunAddRecordResp, err := d.client.AddRecord(ctyunAddRecordReq)
+	response, err := d.client.AddRecordWithContext(ctx, request)
 	if err != nil {
 		return fmt.Errorf("ctyun: error when create record: %w", err)
 	}
 
 	d.recordIDsMu.Lock()
-	d.recordIDs[token] = ctyunAddRecordResp.ReturnObj.RecordId
+	d.recordIDs[token] = response.ReturnObj.RecordId
 	d.recordIDsMu.Unlock()
 
 	return nil
 }
 
-func (d *DNSProvider) CleanUp(domain, token, keyAuth string) error {
-	info := dns01.GetChallengeInfo(domain, keyAuth)
+func (d *DNSProvider) CleanUp(ctx context.Context, domain, token, keyAuth string) error {
+	info := dns01.GetChallengeInfo(ctx, domain, keyAuth)
 
 	d.recordIDsMu.Lock()
 	recordID, ok := d.recordIDs[token]
@@ -132,13 +133,16 @@ func (d *DNSProvider) CleanUp(domain, token, keyAuth string) error {
 		return fmt.Errorf("tencentcloud-eo: unknown record ID for '%s'", info.EffectiveFQDN)
 	}
 
-	// REF: https://eop.ctyun.cn/ebp/ctapiDocument/search?sid=122&api=11262&data=181&isNormal=1&vid=259
-	ctyunDeleteRecordReq := &ctyundns.DeleteRecordRequest{
+	request := &ctyundns.DeleteRecordRequest{
 		RecordId: lo.ToPtr(recordID),
 	}
-	if _, err := d.client.DeleteRecord(ctyunDeleteRecordReq); err != nil {
+	if _, err := d.client.DeleteRecordWithContext(ctx, request); err != nil {
 		return fmt.Errorf("ctyun: error when delete record: %w", err)
 	}
+
+	d.recordIDsMu.Lock()
+	delete(d.recordIDs, token)
+	d.recordIDsMu.Unlock()
 
 	return nil
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo } from "react";
 import { getI18n, useTranslation } from "react-i18next";
 import { type FlowNodeEntity } from "@flowgram.ai/fixed-layout-editor";
 import { IconPlus } from "@tabler/icons-react";
-import { type AnchorProps, Button, Divider, Flex, Form, type FormInstance, Select, Switch, Typography, theme } from "antd";
+import { type AnchorProps, Button, Divider, Form, type FormInstance, Select, Switch, Typography, theme } from "antd";
 import { createSchemaFieldRule } from "antd-zod";
 import { z } from "zod";
 
@@ -64,8 +64,8 @@ const BizDeployNodeConfigForm = ({ node, ...props }: BizDeployNodeConfigFormProp
     initialValues: initialValues ?? getInitialValues(),
   });
 
-  const fieldProvider = Form.useWatch<string>("provider", { form: formInst, preserve: true });
-  const fieldProviderAccessId = Form.useWatch<string>("providerAccessId", { form: formInst, preserve: true });
+  const fieldProvider = Form.useWatch("provider", { form: formInst, preserve: true });
+  const fieldProviderAccessId = Form.useWatch("providerAccessId", { form: formInst, preserve: true });
 
   const certificateOutputNodeIdOptions = useMemo(() => {
     return getAllPreviousNodes(node)
@@ -91,13 +91,13 @@ const BizDeployNodeConfigForm = ({ node, ...props }: BizDeployNodeConfigFormProp
   }, [fieldProvider]);
 
   useEffect(() => {
-    // 如果未选择部署目标，则清空授权信息
+    // 如果未选择提供商，则清空授权信息
     if (!fieldProvider && fieldProviderAccessId) {
       formInst.setFieldValue("providerAccessId", void 0);
       return;
     }
 
-    // 如果已选择部署目标只有一个授权信息，则自动选择该授权信息
+    // 如果已选择提供商只有一个授权信息，则自动选择该授权信息
     if (fieldProvider && !fieldProviderAccessId) {
       const availableAccesses = accesses
         .filter((access) => accessOptionFilter(access.provider, access))
@@ -115,7 +115,7 @@ const BizDeployNodeConfigForm = ({ node, ...props }: BizDeployNodeConfigFormProp
   };
 
   const handleProviderSelect = (value?: string | undefined) => {
-    // 切换部署目标时重置表单，避免其他部署目标的配置字段影响当前部署目标
+    // 切换提供商时重置表单，避免其他提供商的配置字段残留
     if (initialValues?.provider === value) {
       formInst.setFieldValue("providerAccessId", void 0);
       formInst.resetFields(["providerConfig"]);
@@ -130,7 +130,6 @@ const BizDeployNodeConfigForm = ({ node, ...props }: BizDeployNodeConfigFormProp
       <Form {...formProps} clearOnDestroy={true} form={formInst} layout="vertical" preserve={false} scrollToFirstError>
         <Show when={!fieldProvider}>
           <DeploymentProviderPicker
-            autoFocus
             placeholder={t("workflow_node.deploy.form.provider.search.placeholder")}
             showAvailability
             showSearch
@@ -183,7 +182,7 @@ const BizDeployNodeConfigForm = ({ node, ...props }: BizDeployNodeConfigFormProp
             </Form.Item>
 
             <Form.Item className="relative" hidden={!showProviderAccess} label={t("workflow_node.deploy.form.provider_access.label")}>
-              <div className="absolute -top-[6px] right-0 -translate-y-full">
+              <div className="absolute -top-1.5 right-0 -translate-y-full">
                 <AccessEditDrawer
                   data={{ provider: deploymentProvidersMap.get(fieldProvider!)?.provider }}
                   mode="create"
@@ -224,16 +223,16 @@ const BizDeployNodeConfigForm = ({ node, ...props }: BizDeployNodeConfigFormProp
             </Divider>
 
             <Form.Item label={t("workflow_node.deploy.form.skip_on_last_succeeded.label")}>
-              <Flex align="center" gap={8} wrap="wrap">
-                <div>{t("workflow_node.deploy.form.skip_on_last_succeeded.prefix")}</div>
+              <span className="me-2 inline-block">{t("workflow_node.deploy.form.skip_on_last_succeeded.prefix")}</span>
+              <span className="inline-block">
                 <Form.Item name="skipOnLastSucceeded" noStyle rules={[formRule]}>
                   <Switch
                     checkedChildren={t("workflow_node.deploy.form.skip_on_last_succeeded.switch.on")}
                     unCheckedChildren={t("workflow_node.deploy.form.skip_on_last_succeeded.switch.off")}
                   />
                 </Form.Item>
-                <div>{t("workflow_node.deploy.form.skip_on_last_succeeded.suffix")}</div>
-              </Flex>
+              </span>
+              <span className="ms-2 inline-block">{t("workflow_node.deploy.form.skip_on_last_succeeded.suffix")}</span>
             </Form.Item>
           </div>
         </div>
@@ -263,10 +262,8 @@ const getSchema = ({ i18n = getI18n() }: { i18n?: ReturnType<typeof getI18n> }) 
 
   return z
     .object({
-      certificateOutputNodeId: z
-        .string(t("workflow_node.deploy.form.certificate_output_node_id.placeholder"))
-        .nonempty(t("workflow_node.deploy.form.certificate_output_node_id.placeholder")),
-      provider: z.string(t("workflow_node.deploy.form.provider.placeholder")).nonempty(t("workflow_node.deploy.form.provider.placeholder")),
+      certificateOutputNodeId: z.string().nonempty(),
+      provider: z.string().nonempty(),
       providerAccessId: z.string().nullish(),
       providerConfig: z.any().nullish(),
       skipOnLastSucceeded: z.boolean().nullish(),

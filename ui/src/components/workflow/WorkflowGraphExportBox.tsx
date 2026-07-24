@@ -6,7 +6,7 @@ import { IconClipboard } from "@tabler/icons-react";
 import { App, Button, Form, Radio, Tooltip } from "antd";
 import { stringify as stringifyYaml } from "yaml";
 
-import CodeInput from "@/components/CodeInput";
+import CodeTextInput from "@/components/CodeTextInput";
 import { type WorkflowGraph, type WorkflowNode } from "@/domain/workflow";
 
 import { getAllNodeRegistries } from "./designer/nodes";
@@ -51,8 +51,8 @@ const serialize = (graph: WorkflowGraph | undefined, format: WorkflowGraphExport
       ] as string[];
       const hasChildren = node.blocks.length > 0 || branchLikeNodeTypes.includes(nodeRegistries.find((r) => r.type === node.type)?.extend ?? "");
       if (hasChildren) {
-        const childern = node.blocks.map((block) => deepConvert(block));
-        map.set("blocks", childern);
+        const children = node.blocks.map((block) => deepConvert(block));
+        map.set("blocks", children);
       }
     }
 
@@ -118,7 +118,7 @@ const WorkflowGraphExportBox = ({ className, style, data }: WorkflowGraphExportB
       </Form.Item>
 
       <Form.Item label={t("workflow.detail.design.action.export.form.content.label")}>
-        <div className="absolute -top-[6px] right-0 -translate-y-full">
+        <div className="absolute -top-1.5 right-0 -translate-y-full">
           <Tooltip title={t("common.button.copy")}>
             <CopyToClipboard
               text={content!}
@@ -130,10 +130,12 @@ const WorkflowGraphExportBox = ({ className, style, data }: WorkflowGraphExportB
             </CopyToClipboard>
           </Tooltip>
         </div>
-        <CodeInput height="calc(min(60vh, 512px))" language={format} value={content} readOnly />
+        <CodeTextInput height="calc(min(60vh, 512px))" language={format} lineWrapping={false} value={content} readOnly />
       </Form.Item>
     </Form>
   );
 };
 
-export default WorkflowGraphExportBox;
+export default Object.assign(WorkflowGraphExportBox, {
+  serialize,
+});

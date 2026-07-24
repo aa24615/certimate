@@ -1,47 +1,37 @@
-﻿import { useEffect, useLayoutEffect, useState } from "react";
-import { useTranslation } from "react-i18next";
+﻿import "reflect-metadata";
+import { useEffect, useState } from "react";
 import { RouterProvider } from "react-router-dom";
-import { Alert, App, ConfigProvider, type ThemeConfig, theme } from "antd";
-import { type Locale } from "antd/es/locale";
-import AntdLocaleEnUs from "antd/locale/en_US";
-import AntdLocaleZhCN from "antd/locale/zh_CN";
-import dayjs from "dayjs";
-import "dayjs/locale/zh-cn";
+import {
+  IconCheck,
+  IconChevronDown,
+  IconChevronRight,
+  IconCircleCheckFilled,
+  IconCircleXFilled,
+  IconExclamationCircleFilled,
+  IconEye,
+  IconEyeOff,
+  IconInfoCircleFilled,
+  IconSearch,
+  IconX,
+} from "@tabler/icons-react";
+import { App, ConfigProvider, Empty, type ThemeConfig, theme } from "antd";
 
 import { useBrowserTheme } from "@/hooks";
-import { localeNames } from "@/i18n";
+import { useAntdLocale, useDayjsLocale, useZodLocale } from "@/i18n";
 import { router } from "@/routers";
 
-const antdLocalesMap: Record<string, Locale> = {
-  [localeNames.ZH]: AntdLocaleZhCN,
-  [localeNames.EN]: AntdLocaleEnUs,
-};
 const antdThemesMap: Record<string, ThemeConfig> = {
   ["light"]: { algorithm: theme.defaultAlgorithm },
   ["dark"]: { algorithm: theme.darkAlgorithm },
 };
 
 const RootApp = () => {
-  const { i18n } = useTranslation();
-
   const { theme: browserTheme } = useBrowserTheme();
 
-  const [antdLocale, setAntdLocale] = useState(antdLocalesMap[i18n.language]);
   const [antdTheme, setAntdTheme] = useState(antdThemesMap[browserTheme]);
-
-  const handleLanguageChanged = () => {
-    setAntdLocale(antdLocalesMap[i18n.language]);
-    dayjs.locale(i18n.language);
-  };
-
-  i18n.on("languageChanged", handleLanguageChanged);
-  useLayoutEffect(() => {
-    handleLanguageChanged();
-
-    return () => {
-      i18n.off("languageChanged", handleLanguageChanged);
-    };
-  }, [i18n]);
+  const antdLocale = useAntdLocale();
+  useDayjsLocale();
+  useZodLocale();
 
   useEffect(() => {
     setAntdTheme(antdThemesMap[browserTheme]);
@@ -106,12 +96,47 @@ const RootApp = () => {
           },
         },
       }}
+      alert={{
+        closeIcon: <IconX size="1.25em" />,
+        errorIcon: <IconCircleXFilled size="1em" />,
+        infoIcon: <IconInfoCircleFilled size="1em" />,
+        successIcon: <IconCircleCheckFilled size="1em" />,
+        warningIcon: <IconExclamationCircleFilled size="1em" />,
+      }}
+      collapse={{
+        expandIcon: (panelProps) => {
+          if (panelProps.showArrow != void 0 && !panelProps.showArrow) return void 0;
+          return panelProps.isActive ? <IconChevronDown size="1.25em" /> : <IconChevronRight size="1.25em" />;
+        },
+      }}
+      drawer={{
+        closeIcon: <IconX size="1.25em" />,
+      }}
+      empty={{
+        image: Empty.PRESENTED_IMAGE_SIMPLE,
+      }}
+      inputPassword={{
+        iconRender: (visible) => {
+          return visible ? <IconEye size="1.25em" /> : <IconEyeOff size="1.25em" />;
+        },
+      }}
+      inputSearch={{
+        searchIcon: <IconSearch size="1.25em" />,
+      }}
+      modal={{
+        closeIcon: <IconX size="1.25em" />,
+      }}
+      notification={{
+        closeIcon: <IconX size="1.25em" />,
+      }}
+      select={{
+        menuItemSelectedIcon: <IconCheck size="1.25em" />,
+        removeIcon: <IconX size="1.25em" />,
+      }}
     >
-      <Alert.ErrorBoundary>
-        <App>
-          <RouterProvider router={router} />
-        </App>
-      </Alert.ErrorBoundary>
+      <App>
+        <RouterProvider router={router} />
+      </App>
     </ConfigProvider>
   );
 };

@@ -1,16 +1,17 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useMount } from "ahooks";
 import { App, Button, Flex, Form } from "antd";
 
 import AccessForm, { type AccessFormUsages } from "@/components/access/AccessForm";
-import AccessProviderPicker from "@/components/provider/AccessProviderPicker";
+import AccessProviderPicker, { type AccessProviderPickerInstance } from "@/components/provider/AccessProviderPicker";
 import Show from "@/components/Show";
 import { type AccessModel } from "@/domain/access";
 import { ACCESS_USAGES } from "@/domain/provider";
 import { useZustandShallowSelector } from "@/hooks";
 import { useAccessesStore } from "@/stores/access";
-import { getErrMsg } from "@/utils/error";
+import { unwrapErrMsg } from "@/utils/error";
 
 const AccessNew = () => {
   const navigate = useNavigate();
@@ -24,6 +25,13 @@ const AccessNew = () => {
 
   const providerUsage = useMemo(() => searchParams.get("usage") as AccessFormUsages, [searchParams]);
   const providerFilter = AccessForm.useProviderFilterByUsage(providerUsage);
+
+  const providerPickerRef = useRef<AccessProviderPickerInstance>(null);
+  useMount(() => {
+    setTimeout(() => {
+      providerPickerRef.current?.inputRef?.focus();
+    }, 1);
+  });
 
   const [formInst] = Form.useForm();
   const [formPending, setFormPending] = useState(false);
@@ -51,7 +59,7 @@ const AccessNew = () => {
 
       navigate(`/accesses?usage=${providerUsage}`, { replace: true });
     } catch (err) {
-      notification.error({ message: t("common.text.request_error"), description: getErrMsg(err) });
+      notification.error({ title: t("common.text.request_error"), description: unwrapErrMsg(err) });
 
       throw err;
     } finally {
@@ -66,14 +74,14 @@ const AccessNew = () => {
   return (
     <div className="px-6 py-4">
       <div className="container">
-        <h1>{t("access.new.title")}</h1>
-        <p className="text-base text-gray-500">{t("access.new.subtitle")}</p>
+        <h1>{t("access.new.heading")}</h1>
+        <p className="text-base text-gray-500">{t("access.new.subheading")}</p>
       </div>
 
       <div className="container">
         <Show when={!fieldProvider}>
           <AccessProviderPicker
-            autoFocus
+            ref={providerPickerRef}
             gap="large"
             placeholder={t("access.form.provider.search.placeholder")}
             showOptionTags={

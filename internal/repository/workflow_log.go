@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/certimate-go/certimate/internal/app"
 	"github.com/certimate-go/certimate/internal/domain"
@@ -65,7 +66,7 @@ func (r *WorkflowLogRepository) Save(ctx context.Context, workflowLog *domain.Wo
 	record.Set("runRef", workflowLog.RunId)
 	record.Set("nodeId", workflowLog.NodeId)
 	record.Set("nodeName", workflowLog.NodeName)
-	record.Set("timestamp", workflowLog.Timestamp)
+	record.Set("timestamp", workflowLog.TimestampMilli)
 	record.Set("level", workflowLog.Level)
 	record.Set("message", workflowLog.Message)
 	record.Set("data", workflowLog.Data)
@@ -84,12 +85,12 @@ func (r *WorkflowLogRepository) Save(ctx context.Context, workflowLog *domain.Wo
 
 func (r *WorkflowLogRepository) castRecordToModel(record *core.Record) (*domain.WorkflowLog, error) {
 	if record == nil {
-		return nil, errors.New("the record is nil")
+		return nil, fmt.Errorf("the record is nil")
 	}
 
 	logdata := make(map[string]any)
 	if err := record.UnmarshalJSONField("data", &logdata); err != nil {
-		return nil, errors.New("field 'data' is malformed")
+		return nil, fmt.Errorf("field 'data' is malformed")
 	}
 
 	workflowLog := &domain.WorkflowLog{
@@ -98,14 +99,14 @@ func (r *WorkflowLogRepository) castRecordToModel(record *core.Record) (*domain.
 			CreatedAt: record.GetDateTime("created").Time(),
 			UpdatedAt: record.GetDateTime("updated").Time(),
 		},
-		WorkflowId: record.GetString("workflowRef"),
-		RunId:      record.GetString("runRef"),
-		NodeId:     record.GetString("nodeId"),
-		NodeName:   record.GetString("nodeName"),
-		Timestamp:  int64(record.GetInt("timestamp")),
-		Level:      int32(record.GetInt("level")),
-		Message:    record.GetString("message"),
-		Data:       logdata,
+		WorkflowId:     record.GetString("workflowRef"),
+		RunId:          record.GetString("runRef"),
+		NodeId:         record.GetString("nodeId"),
+		NodeName:       record.GetString("nodeName"),
+		TimestampMilli: int64(record.GetInt("timestamp")),
+		Level:          int32(record.GetInt("level")),
+		Message:        record.GetString("message"),
+		Data:           logdata,
 	}
 	return workflowLog, nil
 }

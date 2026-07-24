@@ -7,25 +7,18 @@ import (
 
 type WebsiteSSLSearchRequest struct {
 	Domain   string `json:"domain"`
+	Order    string `json:"order"`
+	OrderBy  string `json:"orderBy"`
 	Page     int32  `json:"page"`
 	PageSize int32  `json:"pageSize"`
 }
 
 type WebsiteSSLSearchResponse struct {
-	apiResponseBase
+	sdkResponseBase
 
 	Data *struct {
-		Items []*struct {
-			ID          int64  `json:"id"`
-			PEM         string `json:"pem"`
-			PrivateKey  string `json:"privateKey"`
-			Domains     string `json:"domains"`
-			Description string `json:"description"`
-			Status      string `json:"status"`
-			UpdatedAt   string `json:"updatedAt"`
-			CreatedAt   string `json:"createdAt"`
-		} `json:"items"`
-		Total int32 `json:"total"`
+		Items []*SSLCertificate `json:"items"`
+		Total int32             `json:"total"`
 	} `json:"data,omitempty"`
 }
 

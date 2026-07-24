@@ -90,17 +90,17 @@ const useVersionChecker = () => {
 
       if (releases[nIdx]) {
         localStorage.setItem(LOCAL_STORAGE_KEY, releases[nIdx].name);
+        return compareVersions(releases[nIdx].name, APP_VERSION) === 1;
       } else {
         localStorage.removeItem(LOCAL_STORAGE_KEY);
+        return false;
       }
-
-      return !!releases[nIdx];
     },
     {
-      pollingInterval: 6 * 60 * 60 * 1000,
-      focusTimespan: 15 * 60 * 1000,
-      throttleWait: 60 * 1000,
       manual: true,
+      focusTimespan: 15 * 60 * 1000,
+      pollingInterval: 6 * 60 * 60 * 1000,
+      throttleWait: 60 * 1000,
       onSuccess: (res) => {
         setHasUpdate(res);
       },
