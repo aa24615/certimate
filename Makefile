@@ -38,3 +38,6 @@ help:
 
 local.run:
 	go mod vendor&& npm --prefix=./ui install && npm --prefix=./ui run build && go run main.go serve --http 127.0.0.1:8090
+
+local.run.ui2:
+	npm --prefix=./ui2 ci && npm --prefix=./ui2 run build && go run -tags ui2 main.go serve --http 127.0.0.1:8090
