@@ -7,6 +7,8 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/router"
 
+	"github.com/certimate-go/certimate/internal/app"
+	"github.com/certimate-go/certimate/internal/auth"
 	"github.com/certimate-go/certimate/internal/certificate"
 	"github.com/certimate-go/certimate/internal/notify"
 	"github.com/certimate-go/certimate/internal/repository"
@@ -35,6 +37,9 @@ func Register(router *router.Router[*core.RequestEvent]) {
 	workflowSvc = workflow.NewWorkflowService(workflowRepo, workflowRunRepo, settingsRepo)
 	statisticsSvc = statistics.NewStatisticsService(statisticsRepo)
 	notifySvc = notify.NewNotifyService(accessRepo)
+
+	authSvc := auth.NewService(app.GetApp())
+	handlers.NewAuthHandler(router.Group("/api/public"), authSvc)
 
 	group := router.Group("/api")
 	group.Bind(apis.RequireSuperuserAuth())

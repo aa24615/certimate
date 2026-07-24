@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { IconArrowRight, IconLock, IconMail } from "@tabler/icons-react";
-import { App, Button, Card, Divider, Form, Input, Space } from "antd";
+import { App, Button, Card, Divider, Form, Input, Space, Typography } from "antd";
 import { createSchemaFieldRule } from "antd-zod";
 import { z } from "zod";
 
@@ -103,6 +103,13 @@ const Login = () => {
                 </Button>
               </Form.Item>
             </Form>
+
+            <div className="mt-4 flex flex-col items-center gap-2">
+              <Typography.Text type="secondary">{t("login.register.prompt")}</Typography.Text>
+              <Button type="link" onClick={() => navigage("/register")} icon={<IconArrowRight size="1em" />} iconPosition="end">
+                {t("login.register.cta")}
+              </Button>
+            </div>
 
             <div className="mt-12">
               <div className="block max-sm:hidden">
